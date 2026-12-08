@@ -32,6 +32,20 @@ Set to 0 to disable grid charging via this limit.
 
 ---
 
+### Maximum Charging Current
+
+The cap the inverter applies to battery charging as a whole — mains and solar
+together. Written through `maximumChargingCurrentSetting`, in amps. Leave it at
+the inverter's own default unless you are deliberately throttling charging; the
+two currents below divide the same budget.
+
+### Maximum Mains Charging Current
+
+How much of that budget may come from the grid. Written through
+`maximumMainsChargingCurrentSetting`, in amps. Setting this to 0 while leaving the
+total above it is a way to say "charge from solar only" without touching the
+output source priority.
+
 ## Select Entities (Dropdowns)
 
 ### Output Source Priority
@@ -89,6 +103,28 @@ Set to 0 to disable grid charging via this limit.
 > Turning Backup Mode ON changes Output Source Priority to SBU, and vice versa.
 
 ---
+
+## Text Entities (Schedule Windows)
+
+Two settings the device accepts only as an `HH:MM~HH:MM` string. `00:00~00:00`
+means the window is switched off, which is also how the vendor app shows a
+disabled one.
+
+### AC Charging Window
+
+The hours during which grid charging is allowed (`acChargingTime`). Outside it the
+inverter will not charge from the mains even when the mains is connected and the
+charging current allows it. On models where this is stored in the logger rather
+than the inverter the value is still readable and writable here, but the logger
+acts on it on its own schedule.
+
+### Grid Feed-In Window
+
+The hours during which surplus may be exported (`batteryEnergyGridFeedingTime`).
+
+Both fields are whole hours on the firmware seen so far: a value of `07:30~15:30`
+is accepted, stored, and then read back as `07:00~15:00`. Nothing here rounds the
+value for you — what the device reports is what the entity shows.
 
 ## Automation Examples
 

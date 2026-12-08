@@ -5,7 +5,7 @@ import logging
 
 from homeassistant.components.number import NumberDeviceClass, NumberEntity, NumberMode
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import PERCENTAGE, UnitOfElectricCurrent
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
@@ -38,6 +38,8 @@ async def async_setup_entry(
                 SolarOfThingsBatteryChargeLimitNumber(api, coordinator, station_id, device_id, device_name),
                 SolarOfThingsBatteryDischargeLimitNumber(api, coordinator, station_id, device_id, device_name),
                 SolarOfThingsGridChargeLimitNumber(api, coordinator, station_id, device_id, device_name),
+                SolarOfThingsMaxChargingCurrentNumber(api, coordinator, station_id, device_id, device_name),
+                SolarOfThingsMaxMainsChargingCurrentNumber(api, coordinator, station_id, device_id, device_name),
             ]
         )
 
@@ -160,5 +162,55 @@ class SolarOfThingsGridChargeLimitNumber(_BaseNumber):
         settings = (self.coordinator.data or {}).get("settings")
         await self.hass.async_add_executor_job(
             self._api.set_grid_charge_limit, self._device_id, int(value), settings
+        )
+        await self.coordinator.async_request_refresh()
+
+
+class SolarOfThingsMaxChargingCurrentNumber(_BaseNumber):
+    """Total charging current limit (the inverter caps mains and PV charging together)."""
+
+    _setting_key = "maximumChargingCurrentSetting"
+
+    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
+        super().__init__(api, coordinator, station_id, device_id, device_name)
+        self._attr_name = f"{device_name} Maximum Charging Current"
+        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_maximum_charging_current"
+        self._attr_native_min_value = 0
+        self._attr_native_max_value = 120
+        self._attr_native_step = 1
+        self._attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
+        self._attr_device_class = NumberDeviceClass.CURRENT
+        self._attr_mode = NumberMode.SLIDER
+        self._attr_icon = "mdi:battery-arrow-up"
+
+    async def async_set_native_value(self, value: float) -> None:
+        settings = (self.coordinator.data or {}).get("settings")
+        await self.hass.async_add_executor_job(
+            self._api.set_max_charging_current, self._device_id, int(value), settings
+        )
+        await self.coordinator.async_request_refresh()
+
+
+class SolarOfThingsMaxMainsChargingCurrentNumber(_BaseNumber):
+    """Charging current limit drawn from the mains."""
+
+    _setting_key = "maximumMainsChargingCurrentSetting"
+
+    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
+        super().__init__(api, coordinator, station_id, device_id, device_name)
+        self._attr_name = f"{device_name} Maximum Mains Charging Current"
+        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_maximum_mains_charging_current"
+        self._attr_native_min_value = 0
+        self._attr_native_max_value = 120
+        self._attr_native_step = 1
+        self._attr_native_unit_of_measurement = UnitOfElectricCurrent.AMPERE
+        self._attr_device_class = NumberDeviceClass.CURRENT
+        self._attr_mode = NumberMode.SLIDER
+        self._attr_icon = "mdi:transmission-tower-import"
+
+    async def async_set_native_value(self, value: float) -> None:
+        settings = (self.coordinator.data or {}).get("settings")
+        await self.hass.async_add_executor_job(
+            self._api.set_max_mains_charging_current, self._device_id, int(value), settings
         )
         await self.coordinator.async_request_refresh()

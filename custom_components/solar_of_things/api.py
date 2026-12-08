@@ -1616,6 +1616,34 @@ class SolarOfThingsAPI:
         key = self._resolve_write_key("batteryChargeLimit", settings)
         self._write_setting(device_id, key, percent)
 
+    def set_max_charging_current(
+        self, device_id: str, amps: int, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the total charging current limit in amps."""
+        key = self._resolve_write_key("maximumChargingCurrentSetting", settings)
+        self._write_setting(device_id, key, int(amps))
+
+    def set_max_mains_charging_current(
+        self, device_id: str, amps: int, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the charging current limit drawn from the mains, in amps."""
+        key = self._resolve_write_key("maximumMainsChargingCurrentSetting", settings)
+        self._write_setting(device_id, key, int(amps))
+
+    def set_charging_window(
+        self, device_id: str, window: str, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the AC charging window as "HH:MM~HH:MM" ("00:00~00:00" disables it)."""
+        key = self._resolve_write_key("acChargingTime", settings)
+        self._write_setting(device_id, key, window)
+
+    def set_grid_feeding_window(
+        self, device_id: str, window: str, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the grid feed-in window as "HH:MM~HH:MM"."""
+        key = self._resolve_write_key("batteryEnergyGridFeedingTime", settings)
+        self._write_setting(device_id, key, window)
+
     def set_battery_discharge_limit(
         self, device_id: str, percent: int, settings: dict[str, Any] | None = None
     ) -> None:
