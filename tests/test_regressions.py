@@ -1,48 +1,81 @@
-"""Regression guards for the code around the charging-controls change.
+"""Regression guards for entities that existed before the catalogue work.
 
-Adding a platform and two number entities touches setup for every entity that
-already existed: a renamed unique id would duplicate or orphan what users have
-in their registries, a dropped platform would remove entities, and a changed
-write key would silently point at a setting the device does not have.
+The catalogue decides which entities exist now, but the ones users already have
+must survive unchanged: a different unique id makes Home Assistant create a
+second entity and leave the old one orphaned, a dropped platform removes
+entities, and a changed write key points a control at a setting the device does
+not have.
 
-Everything in this file is written against the code as it was *before* the
-change, so it runs green on both sides of it: on `main` it records what must
-keep working, and on the branch it proves nothing moved. Keep it that way —
-nothing here may import the new `text` platform or the new entities.
+Everything here is written against the catalogue-driven code and asserts the
+*old* contract, so a later change to classification or naming fails here instead
+of silently duplicating somebody's registry.
 """
 from __future__ import annotations
 
 import importlib
 import json
 import pathlib
+from typing import Any
 
 import pytest
 
 from custom_components.solar_of_things import PLATFORMS
 from custom_components.solar_of_things.api import SolarOfThingsAPI, resolve_setting_key
-from custom_components.solar_of_things.const import DOMAIN, SETTING_KEY_ALIASES
-from custom_components.solar_of_things.number import (
-    SolarOfThingsBatteryChargeLimitNumber,
-    SolarOfThingsBatteryDischargeLimitNumber,
-    SolarOfThingsGridChargeLimitNumber,
+from custom_components.solar_of_things.catalogue import (
+    build_specs,
+    derived_specs,
+    parse_catalogue,
+    unique_suffix,
+)
+from custom_components.solar_of_things.const import (
+    CATALOGUE_RENDER_SETTINGS,
+    DOMAIN,
+    SETTING_KEY_ALIASES,
 )
 
 _ORIGINAL_MODULES = ("sensor", "number", "select", "switch", "device", "util", "api", "const")
 
 
-class _Coordinator:
-    """Just enough coordinator for an entity to be constructed offline."""
+def _attr(**overrides: Any) -> dict[str, Any]:
+    """One catalogue attribute, shaped as the portal sends it."""
+    base: dict[str, Any] = {
+        "key": "sample",
+        "nameDisplay": "Sample",
+        "unit": "",
+        "orderNumber": 0,
+        "valueType": 1,
+        "isStateAttribute": False,
+        "isConfigAttribute": False,
+        "isWritableConfigAttribute": False,
+        "isReadableConfigAttribute": False,
+        "renderIn": CATALOGUE_RENDER_SETTINGS,
+    }
+    base.update(overrides)
+    return base
 
-    def __init__(self, data=None, success: bool = True) -> None:
-        self.data = data if data is not None else {}
-        self.last_update_success = success
 
-    async def async_request_refresh(self) -> None:
-        return None
+def _catalogue(*attributes: dict[str, Any]):
+    return parse_catalogue(
+        {"code": 0, "data": {"attributesGroups": [{"name": "G", "attributes": list(attributes)}]}}
+    )
+
+
+def _spec(key: str, unit: str, *, state: bool = False, config: bool = False, writable: bool = False):
+    catalogue = _catalogue(
+        _attr(
+            key=key,
+            unit=unit,
+            isStateAttribute=state,
+            isConfigAttribute=config,
+            isWritableConfigAttribute=writable,
+        )
+    )
+    specs = build_specs(catalogue, None, None)
+    assert key in specs, f"{key} did not become an entity"
+    return specs[key]
 
 
 def _api_recording():
-    """An API instance whose write is recorded instead of sent."""
     api = object.__new__(SolarOfThingsAPI)
     sent: dict[str, object] = {}
 
@@ -51,16 +84,6 @@ def _api_recording():
 
     api._write_setting = record  # type: ignore[method-assign]
     return api, sent
-
-
-def _number(cls, settings=None):
-    return cls(
-        object.__new__(SolarOfThingsAPI),
-        _Coordinator({"settings": settings or {}, "device_meta": {}}),
-        "station",
-        "device",
-        "Inverter",
-    )
 
 
 # ─── Platforms and modules ────────────────────────────────────────────────────
@@ -92,43 +115,40 @@ def test_the_change_adds_no_requirement():
     assert manifest["domain"] == DOMAIN
 
 
-# ─── The entities that already existed ────────────────────────────────────────
+# ─── The controls that already existed ────────────────────────────────────────
 
 @pytest.mark.parametrize(
-    ("cls", "suffix"),
+    ("key", "suffix", "unit", "limits"),
     [
-        (SolarOfThingsBatteryChargeLimitNumber, "battery_charge_limit"),
-        (SolarOfThingsBatteryDischargeLimitNumber, "battery_discharge_limit"),
-        (SolarOfThingsGridChargeLimitNumber, "grid_charge_limit"),
+        ("batteryChargeLimit", "battery_charge_limit", "%", (0, 100, 1)),
+        ("batteryDischargeLimit", "battery_discharge_limit", "%", (0, 100, 1)),
+        ("gridChargeLimit", "grid_charge_limit", "W", (0, 5000, 100)),
     ],
 )
-def test_existing_number_entities_keep_their_unique_ids(cls, suffix):
-    # A changed unique id does not migrate: HA creates a second entity and the
-    # user's automations keep pointing at the old one.
-    assert _number(cls).unique_id == f"{DOMAIN}_station_device_{suffix}"
+def test_legacy_controls_keep_their_unique_id_and_range(key, suffix, unit, limits):
+    spec = _spec(key, unit, config=True, writable=True)
+
+    # The control platforms always used snake_case suffixes; the catalogue
+    # names the same setting in camelCase.  Slugging keeps the registry entry.
+    assert unique_suffix(spec.key) == suffix
+    assert spec.platform == "number"
+    assert spec.unit == unit
+    assert spec.limits == limits
 
 
-def test_existing_number_limits_are_unchanged():
-    charge = _number(SolarOfThingsBatteryChargeLimitNumber)
-    assert (charge.native_min_value, charge.native_max_value, charge.native_step) == (0, 100, 1)
-    assert charge.native_unit_of_measurement == "%"
+def test_a_setting_without_a_known_range_is_not_a_control():
+    # An unvalidated range must never become a slider: the catalogue is the
+    # whole protocol, so a firmware we have never seen would otherwise grow a
+    # control nobody checked.
+    spec = _spec("someUnknownSetting", "%", config=True, writable=True)
 
-    grid = _number(SolarOfThingsGridChargeLimitNumber)
-    assert (grid.native_min_value, grid.native_max_value, grid.native_step) == (0, 5000, 100)
-    assert grid.native_unit_of_measurement == "W"
-
-
-def test_existing_numbers_still_read_the_settings_cache():
-    entity = _number(SolarOfThingsBatteryChargeLimitNumber, {"batteryChargeLimit": {"value": 55}})
-    assert entity.native_value == 55.0
-    assert entity.available is True
+    assert spec.read_only is True
 
 
-def test_existing_numbers_report_unavailable_when_the_device_lacks_the_setting():
-    # issue #18: a control the device does not expose must not offer a write
-    # that is guaranteed to fail.
-    entity = _number(SolarOfThingsBatteryChargeLimitNumber, {"somethingElse": {"value": 1}})
-    assert entity.available is False
+def test_setting_aliases_are_untouched():
+    aliases = SETTING_KEY_ALIASES["outputSourcePrioritySetting"]
+    assert resolve_setting_key({"setOutputSourcePriority": {}}, "outputSourcePrioritySetting") == aliases[-1]
+    assert resolve_setting_key({"none": {}}, "batteryChargeLimit") is None
 
 
 def test_existing_setters_still_write_the_same_keys():
@@ -143,9 +163,43 @@ def test_existing_setters_still_write_the_same_keys():
     assert sent == {"device_id": "dev", "key": "gridChargeLimit", "value": 500}
 
 
-def test_setting_aliases_are_untouched():
-    # The firmware that exposes the same control under another name must keep
-    # resolving exactly as before.
-    aliases = SETTING_KEY_ALIASES["outputSourcePrioritySetting"]
-    assert resolve_setting_key({"setOutputSourcePriority": {}}, "outputSourcePrioritySetting") == aliases[-1]
-    assert resolve_setting_key({"none": {}}, "batteryChargeLimit") is None
+# ─── The readings that already existed ───────────────────────────────────────
+
+def test_the_derived_readings_are_still_offered():
+    specs = derived_specs()
+    for key in ("pvInputPower", "acOutputActivePower", "batteryPower", "batterySOC",
+                "gridPower", "loadPower"):
+        assert key in specs, f"derived reading {key} disappeared"
+
+
+def test_a_catalogue_reading_keeps_the_raw_key_as_its_identity():
+    # Sensor unique ids were always the raw key, camelCase included.
+    for key, unit in (("pvInputPower", "W"), ("batteryVoltage", "V")):
+        assert _spec(key, unit, state=True).key == key
+
+
+def test_a_setting_the_portal_hides_is_still_skipped():
+    # renderIn 0 means the app shows it nowhere: parallel-mode and dual-output
+    # switches on a unit that supports neither.  Readings are filtered by the
+    # display list instead, which the next test covers.
+    catalogue = _catalogue(
+        _attr(
+            key="outputModeSetting",
+            unit="",
+            isConfigAttribute=True,
+            isWritableConfigAttribute=True,
+            renderIn=0,
+        )
+    )
+    assert build_specs(catalogue, None, None) == {}
+
+
+def test_the_display_list_still_filters():
+    # A field the portal never shows for this unit must not become a sensor
+    # just because the protocol defines it.
+    catalogue = _catalogue(
+        _attr(key="pv2Voltage", unit="V", isStateAttribute=True),
+        _attr(key="batteryVoltage", unit="V", isStateAttribute=True),
+    )
+    specs = build_specs(catalogue, None, {"batteryVoltage"})
+    assert list(specs) == ["batteryVoltage"]

@@ -80,25 +80,6 @@ API_ENERGY_FLOW    = "/apis/deviceState/simple/energy/flow/v1"
 # Mirrors the portal JS which refreshes when ≤300 s remain.
 TOKEN_REFRESH_LEAD_SECONDS = 300  # 5 minutes
 
-# ─── Sensor keys ───────────────────────────────────────────────────────────────
-SENSOR_KEYS = [
-    "pvInputPower",
-    "acOutputActivePower",
-    "batteryDischargeCurrent",
-    "batteryChargingCurrent",
-    "batteryVoltage",
-    "feedInPower",
-    "batteryPower",
-    "batterySOC",
-    "gridPower",
-    "loadPower",
-    "pv1InputPower",
-    "pv2InputPower",
-    "pvInputVoltage",
-    "pv2InputVoltage",
-    "acInputVoltage",
-]
-
 # ─── Energy-flow fallback mapping ──────────────────────────────────────────────
 # Several inverter / WiFi-dongle firmware families never populate the historical
 # time-series endpoint (API_TIME_SERIES) that this integration reads by default,
@@ -112,8 +93,7 @@ SENSOR_KEYS = [
 # that produces a usable number wins.  A rule is (mode, source_fields, scale):
 #   "first" – use the first source field that is present
 #   "sum"   – add every source field that is present (multi-string PV inputs)
-# `scale` converts the source value into the unit declared in
-# SENSOR_DEFINITIONS.
+# `scale` converts the source value into the unit the sensor declares.
 #
 # ONLY mappings whose unit AND (where relevant) sign are confirmed by an
 # observed value are enabled here — no rule in this table can be 1000x wrong
@@ -173,8 +153,8 @@ SENSOR_KEYS = [
 # Rule modes: "first" (first present source wins), "sum" (add every present
 # source), "clamp_pos" (sum, then max(0, total) — the positive half of
 # a signed field), "clamp_neg" (sum, then max(0, -total) — the negative
-# half, flipped). `scale` converts the source value into the unit declared in
-# SENSOR_DEFINITIONS; None = "map only when a W/kW unit tag is present".
+# half, flipped). `scale` converts the source value into the unit the sensor
+# declares; None = "map only when a W/kW unit tag is present".
 ENERGY_FLOW_RULES: dict[str, list[tuple[str, tuple[str, ...], float | None]]] = {
     "pvInputPower": [
         ("sum", ("pv1Power", "pv2Power", "pv3Power", "pv4Power"), 1.0),
@@ -266,199 +246,21 @@ ENERGY_FLOW_UNVERIFIED: tuple[str, ...] = (
 # fields the device actually reports, so other models gain no dead sensors.
 # Each entry: field -> (name, sensor unit, {tag(lower): factor to sensor unit}, icon)
 _KWH = {"kwh": 1.0}
-ENERGY_FLOW_EXTRA_SENSORS: dict[str, tuple[str, str, dict[str, float], str]] = {
-    "generationPower":         ("Generation Power", "W", {"w": 1.0, "kw": 1000.0}, "mdi:solar-power"),
-    "loadPercentage":          ("Load Percentage", "%", {"%": 1.0}, "mdi:gauge"),
-    "pvVoltage":               ("PV Voltage", "V", {"v": 1.0}, "mdi:solar-panel"),
-    "pvGeneratedEnergyOfDay":  ("PV Generated Today", "kWh", _KWH, "mdi:solar-power"),
-    "loadConsumedEnergyOfDay":   ("Load Energy Today", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "loadConsumedEnergyOfMonth": ("Load Energy This Month", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "loadConsumedEnergyOfYear":  ("Load Energy This Year", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "totalLoadConsumedEnergy":   ("Load Energy Total", "kWh", _KWH, "mdi:home-lightning-bolt"),
-    "batteryChargingOfThisDay":    ("Battery Charged Today", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "batteryChargingOfThisMonth":  ("Battery Charged This Month", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "batteryChargingOfThisYear":   ("Battery Charged This Year", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "totalBatteryChargingEnergy":  ("Battery Charged Total", "kWh", _KWH, "mdi:battery-arrow-up"),
-    "batteryDischargeOfThisDay":   ("Battery Discharged Today", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "batteryDischargeOfThisMonth": ("Battery Discharged This Month", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "batteryDischargeOfThisYear":  ("Battery Discharged This Year", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "totalBatteryDischargeEnergy": ("Battery Discharged Total", "kWh", _KWH, "mdi:battery-arrow-down"),
-    "consumedEnergyFromGridOfThisDay":   ("Grid Import Energy Today", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "consumedEnergyFromGridOfThisMonth": ("Grid Import Energy This Month", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "consumedEnergyFromGridOfThisYear":  ("Grid Import Energy This Year", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "totalConsumedEnergyFromGrid":       ("Grid Import Energy Total", "kWh", _KWH, "mdi:transmission-tower-import"),
-    "generatedEnergyToGridOfThisDay":    ("Grid Export Energy Today", "kWh", _KWH, "mdi:transmission-tower-export"),
-    "generatedEnergyToGridOfThisMonth":  ("Grid Export Energy This Month", "kWh", _KWH, "mdi:transmission-tower-export"),
-    "generatedEnergyToGridOfThisYear":   ("Grid Export Energy This Year", "kWh", _KWH, "mdi:transmission-tower-export"),
-    "totalGeneratedEnergyToGrid":        ("Grid Export Energy Total", "kWh", _KWH, "mdi:transmission-tower-export"),
-    # Manyi UD10048AM (#49, 2026-10-23 capture), all unit-tagged; names follow
-    # the portal's labels.  controllerChargingCurrent is the solar charge
-    # controller's current INTO the battery, not panel current.  inputVoltage
-    # is kept as its own entity rather than feeding Grid Voltage: no capture
-    # yet shows what other models mean by the bare name.  Temperatures arrive
-    # tagged both "°C" and "℃" (U+2103) in the same payload.
-    "controllerChargingCurrent": ("Solar Charging Current", "A", {"a": 1.0}, "mdi:solar-power"),
-    "inverterChargingCurrent":   ("Inverter Charging Current", "A", {"a": 1.0}, "mdi:battery-charging"),
-    "inputVoltage":              ("Input Voltage", "V", {"v": 1.0}, "mdi:transmission-tower"),
-    "inputFrequency":            ("Input Frequency", "Hz", {"hz": 1.0}, "mdi:sine-wave"),
-    "outputVoltage":             ("Output Voltage", "V", {"v": 1.0}, "mdi:power-plug"),
-    "outputFrequency":           ("Output Frequency", "Hz", {"hz": 1.0}, "mdi:sine-wave"),
-    "deviceTemp":                ("Inverter Temperature", "°C", {"°c": 1.0, "℃": 1.0}, "mdi:thermometer"),
-    "controllerTemp":            ("Controller Temperature", "°C", {"°c": 1.0, "℃": 1.0}, "mdi:thermometer"),
-}
 
 # Canonical keys the time-series endpoint is expected to fill.  If ANY of them
 # is missing the energy-flow fallback runs and fills only the gaps — some
 # firmware populates the battery keys but none of the power keys (#35, #37),
 # and the old "all missing" test skipped the fallback for exactly those.
 REALTIME_PROBE_KEYS: tuple[str, ...] = (
+    # Only keys the device itself reports.  Computed readings (batteryPower,
+    # gridPower, loadPower) must never answer "the device has data": loadPower
+    # in particular exists only after we compute it.
     "pvInputPower",
     "acOutputActivePower",
-    "batteryVoltage",
     "batterySOC",
-    "batteryChargingCurrent",
-    "batteryDischargeCurrent",
-    "feedInPower",
 )
 
-SENSOR_DEFINITIONS = {
-    "pvInputPower": {
-        "name": "PV Input Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:solar-power",
-    },
-    "acOutputActivePower": {
-        "name": "AC Output Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:power-plug",
-    },
-    "batteryDischargeCurrent": {
-        "name": "Battery Discharge Current",
-        "unit": "A",
-        "device_class": "current",
-        "icon": "mdi:battery-arrow-down",
-    },
-    "batteryChargingCurrent": {
-        "name": "Battery Charging Current",
-        "unit": "A",
-        "device_class": "current",
-        "icon": "mdi:battery-arrow-up",
-    },
-    "batteryVoltage": {
-        "name": "Battery Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:battery",
-    },
-    "batteryPower": {
-        "name": "Battery Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:battery-charging",
-    },
-    "batterySOC": {
-        "name": "Battery State of Charge",
-        "unit": "%",
-        "device_class": "battery",
-        "icon": "mdi:battery",
-    },
-    "feedInPower": {
-        "name": "Grid Feed-in Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:transmission-tower-export",
-    },
-    "gridPower": {
-        "name": "Grid Import Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:transmission-tower-import",
-    },
-    "loadPower": {
-        "name": "Load Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:home-lightning-bolt",
-    },
-    "pv1InputPower": {
-        "name": "PV1 Input Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:solar-panel",
-    },
-    "pv2InputPower": {
-        "name": "PV2 Input Power",
-        "unit": "W",
-        "device_class": "power",
-        "icon": "mdi:solar-panel",
-    },
-    "pvInputVoltage": {
-        "name": "PV1 Input Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:solar-panel",
-    },
-    "pv2InputVoltage": {
-        "name": "PV2 Input Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:solar-panel",
-    },
-    "acInputVoltage": {
-        "name": "Grid Voltage",
-        "unit": "V",
-        "device_class": "voltage",
-        "icon": "mdi:transmission-tower",
-    },
-    # Monthly summary sensors
-    "monthly_pv_generated": {
-        "name": "Monthly PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
-    "monthly_grid_import": {
-        "name": "Monthly Grid Import",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:transmission-tower-import",
-    },
-    "monthly_total_consumption": {
-        "name": "Monthly Total Consumption",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:home-lightning-bolt",
-    },
-    "monthly_solar_percentage": {
-        "name": "Monthly Solar Coverage",
-        "unit": "%",
-        "icon": "mdi:percent",
-    },
-    # Station PV energy for today / this year / lifetime (#45).  Same portal
-    # summary family as the monthly sensors, per station.
-    "daily_pv_generated": {
-        "name": "Daily PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
-    "yearly_pv_generated": {
-        "name": "Yearly PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
-    "lifetime_pv_generated": {
-        "name": "Lifetime PV Generated",
-        "unit": "kWh",
-        "device_class": "energy",
-        "icon": "mdi:solar-power",
-    },
-}
-
-# Prefixes marking station-level (not per-device) entries in SENSOR_DEFINITIONS.
+# Prefixes marking station-level (not per-device) entries in STATION_READINGS.
 STATION_SENSOR_PREFIXES: tuple[str, ...] = ("monthly_", "daily_", "yearly_", "lifetime_")
 
 # ─── Device-setting key aliases (write path) ───────────────────────────────────
@@ -484,4 +286,169 @@ SETTING_KEY_ALIASES: dict[str, tuple[str, ...]] = {
     "batteryChargeLimit": ("batteryChargeLimit",),
     "batteryDischargeLimit": ("batteryDischargeLimit",),
     "gridChargeLimit": ("gridChargeLimit",),
+}
+
+# ── Catalogue-driven entity discovery (ported from the fork) ───────────────
+
+API_ATTRIBUTE_GROUPS = "/apis/device/query/attribute/group"  # ?deviceId=<id>
+
+API_STATE_LATEST = "/apis/deviceState/simple/state/latest/v1"  # ?deviceId=<id>&dataSource=1
+
+API_DEVICE_DETAILS = "/apis/device/details"  # ?deviceId=<id>
+
+
+#: Attributes that must never be published.  All three are one-shot commands
+#: that wipe state on the device — there is no safe entity shape for them.
+CATALOGUE_SKIP_KEYS: frozenset[str] = frozenset(
+    {
+        "clearFaultInformation",
+        "clearPowerGeneration",
+        "controlParametersToDefaultValue",
+        # Remote control channels: one-shot actions with no heartbeat value, so
+        # an entity would sit permanently unavailable and could fire the action
+        # by accident.  Hiding them is the safe reading of "do not automate".
+        "remoteOnOffSetting",
+        "remoteActivationOfTheSecondOutput",
+    }
+)
+
+
+#: What is created disabled by default, as (kind, value) matchers.  Two kinds:
+#: ``group`` matches the catalogue group name, ``prefix`` the attribute key.
+#: Disabled means "in the registry, not in the UI": the BMS group only exists
+#: when a BMS is wired, and the tqf counters belong to another device family.
+CATALOGUE_DISABLED_MATCHERS: tuple[tuple[str, str], ...] = (
+    ("group", "BMS Status"),
+    ("prefix", "tqf"),
+)
+
+
+#: Settings the device accepts as a single "HH:MM~HH:MM" string.  The API
+#: carries no marker for them — no unit, no value type, no enum — so this list
+#: is the only way to know they are text; everything else about them is generic.
+CATALOGUE_WINDOW_KEYS: frozenset[str] = frozenset(
+    {"acChargingTime", "batteryEnergyGridFeedingTime"}
+)
+
+
+#: Ranges for settings that may be exposed as writable controls.  A key that is
+#: not listed here is *never* turned into a control, however writable the
+#: catalogue claims it is: the API publishes no min/max, so an unvalidated
+#: range is how an automation ends up rewriting a 240 V input limit to 120 V.
+#:
+#: Only family-independent limits live here today (currents).  Voltage limits
+#: need a per-voltage-family table (24 V vs 48 V packs) and are added when the
+#: controls are wired up.
+CATALOGUE_LIMITS: dict[str, tuple[float, float, float]] = {
+    # The three controls that existed before entities came from the catalogue.
+    # Without their ranges here the catalogue would publish them read-only and
+    # take away working controls on upgrade.
+    "batteryChargeLimit": (0.0, 100.0, 1.0),
+    "batteryDischargeLimit": (0.0, 100.0, 1.0),
+    "gridChargeLimit": (0.0, 5000.0, 100.0),
+    # 0 A is a real setting on this inverter: with the AC relay closed it turns
+    # the charger off while the load keeps running from the grid (bypass).
+    "maximumChargingCurrentSetting": (0.0, 200.0, 1.0),
+    "maximumMainsChargingCurrentSetting": (0.0, 200.0, 1.0),
+    "dischargeCurrentLimit": (1.0, 300.0, 1.0),
+}
+
+
+#: Settings worth their own statistics-grade sensor.  They are config values,
+#: so the time series never carries them; the sensor is fed from the settings
+#: cache and created disabled, to be enabled deliberately.
+#: Battery-voltage settings we are willing to expose as controls, expressed
+#: for a 24 V pack.  A 48 V pack scales every bound by 2 — these are all pack
+#: voltages, so the ratio holds; AC settings (mains thresholds, output set
+#: voltage) are deliberately absent, because they do not scale with the pack
+#: and a wrong bound there is exactly the "240 V becomes 120 V" failure.
+CATALOGUE_BATTERY_VOLTAGE_LIMITS_24V: dict[str, tuple[float, float, float]] = {
+    "batteryConstantChargingVoltageSetting": (26.0, 30.0, 0.1),
+    "batteryFloatChargingVoltageSetting": (26.0, 29.5, 0.1),
+    "batteryEqualizationVoltageSetting": (27.0, 31.0, 0.1),
+    "batteryRechargeVoltageSetting": (20.0, 27.5, 0.1),
+    "batteryRedischargeVoltageSetting": (22.0, 30.0, 0.1),
+    "batteryCutOffVoltageSetting": (18.0, 24.0, 0.1),
+    "lowBatteryAlarmVoltageSetting": (18.0, 24.0, 0.1),
+    "batteryOvervoltageShutdownVoltage": (24.0, 34.0, 0.1),
+    "restartVoltageAfterLowPower": (20.0, 28.0, 0.1),
+    "returnToBatteryModeVoltage": (22.0, 30.0, 0.1),
+    "returnToMainsModeVoltage": (18.0, 26.0, 0.1),
+}
+
+
+
+#: The ``renderIn`` bit for Device Settings.  A setting without it is not shown
+#: in the app's settings screen, so the integration does not offer it either;
+#: ``renderIn`` 0 means "shown nowhere" and is skipped entirely.
+CATALOGUE_RENDER_SETTINGS = 65536
+
+
+#: Readings the integration computes itself, because the portal calculates them
+#: rather than measuring them.  Each entry: key -> (name, unit, device_class, icon).
+#: These are always created: without them the device's own inputs have no
+#: counterpart in Home Assistant.
+DERIVED_READINGS: dict[str, tuple[str, str, str, str]] = {
+    "pvInputPower":        ("PV Input Power", "W", "power", "mdi:solar-power"),
+    "acOutputActivePower": ("AC Output Power", "W", "power", "mdi:power-plug"),
+    "batteryPower":        ("Battery Power", "W", "power", "mdi:battery-charging"),
+    "batterySOC":          ("Battery State of Charge", "%", "battery", "mdi:battery"),
+    "gridPower":           ("Grid Import Power", "W", "power", "mdi:transmission-tower-import"),
+    "loadPower":           ("Load Power", "W", "power", "mdi:home-lightning-bolt"),
+}
+
+
+#: Derived readings that only exist on some hardware: the per-string split needs
+#: a second MPPT, and the feed-in estimate needs a meter that reports export.
+#: Created only when the capability probe says the device produces them.
+OPTIONAL_READINGS: dict[str, tuple[str, str, str, str]] = {
+    "feedInPower":     ("Grid Feed-in Power", "W", "power", "mdi:transmission-tower-export"),
+    "pvInputVoltage":  ("PV1 Input Voltage", "V", "voltage", "mdi:solar-panel"),
+    "pv2InputVoltage": ("PV2 Input Voltage", "V", "voltage", "mdi:solar-panel"),
+    "pv1InputPower":   ("PV1 Input Power", "W", "power", "mdi:solar-panel"),
+    "pv2InputPower":   ("PV2 Input Power", "W", "power", "mdi:solar-panel"),
+}
+
+
+#: Station-level summaries, read from the station summary endpoint rather than
+#: from any device.  Same shape as DERIVED_READINGS.
+STATION_READINGS: dict[str, tuple[str, str, str, str]] = {
+    "monthly_pv_generated":     ("Monthly PV Generated", "kWh", "energy", "mdi:solar-power"),
+    "monthly_grid_import":      ("Monthly Grid Import", "kWh", "energy", "mdi:transmission-tower-import"),
+    "monthly_total_consumption":("Monthly Total Consumption", "kWh", "energy", "mdi:home-lightning-bolt"),
+    "monthly_solar_percentage": ("Monthly Solar Coverage", "%", "", "mdi:percent"),
+    "daily_pv_generated":       ("Daily PV Generated", "kWh", "energy", "mdi:solar-power"),
+    "yearly_pv_generated":      ("Yearly PV Generated", "kWh", "energy", "mdi:solar-power"),
+    "lifetime_pv_generated":    ("Lifetime PV Generated", "kWh", "energy", "mdi:solar-power"),
+}
+
+
+
+# ---------------------------------------------------------------------------
+# Catalogue-driven entities (attributes.py)
+# ---------------------------------------------------------------------------
+# The vendor catalogue states what exists; these tables only say how to render
+# it.  Keeping them data-only means attributes.py stays a pure function that
+# can be tested against a captured payload.
+
+#: Vendor unit tag (lower-case) -> (unit as Home Assistant should see it,
+#: device class).  A tag missing here is still published verbatim, just
+#: without a device class, so a new firmware never loses a reading.
+UNIT_DEVICE_CLASS: dict[str, tuple[str, str | None]] = {
+    "v": ("V", "voltage"),
+    "mv": ("mV", "voltage"),
+    "a": ("A", "current"),
+    "w": ("W", "power"),
+    "kw": ("kW", "power"),
+    "va": ("VA", None),
+    "kva": ("kVA", None),
+    "wh": ("Wh", "energy"),
+    "kwh": ("kWh", "energy"),
+    "hz": ("Hz", "frequency"),
+    "°c": ("°C", "temperature"),
+    "℃": ("°C", "temperature"),
+    "min": ("min", "duration"),
+    "h": ("h", "duration"),
+    "day": ("d", "duration"),
+    "%": ("%", None),
 }
