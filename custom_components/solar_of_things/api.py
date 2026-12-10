@@ -91,7 +91,6 @@ from .const import (
     API_SUMMARY_MONTHLY,
     API_SUMMARY_TOTAL,
     SUMMARY_CATEGORY,
-    ENERGY_FLOW_EXTRA_SENSORS,
     API_DEVICE_LIST,
     API_STATION_LIST,
     API_SETTINGS_GET,
@@ -226,6 +225,18 @@ def _parse_expiry(value: str | None) -> datetime | None:
             dt = dt.replace(tzinfo=timezone.utc)
         return dt.astimezone(timezone.utc)
     except Exception:
+        return None
+
+
+
+
+def _parse_sample_time(value: str) -> datetime | None:
+    """Parse an API sample timestamp ("...Z" or ISO with offset)."""
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
         return None
 
 
@@ -481,30 +492,6 @@ def split_pv_strings(fields: Any) -> dict[str, float]:
     return out
 
 
-def map_energy_flow_extras(fields: Any) -> dict[str, float]:
-    """Return {field: value} for ENERGY_FLOW_EXTRA_SENSORS present in *fields*.
-
-    A field is published only when its own ``unit`` tag is one of the units
-    listed for it (compared case-insensitively — #41 tags some energy fields
-    "kWH").  Untagged or unexpected units are skipped, never guessed.  Pure
-    function, no I/O.
-    """
-    if not isinstance(fields, dict):
-        return {}
-    out: dict[str, float] = {}
-    for key, (_name, _unit, factors, _icon) in ENERGY_FLOW_EXTRA_SENSORS.items():
-        raw = fields.get(key)
-        if not isinstance(raw, dict):
-            continue
-        tag = raw.get("unit")
-        factor = factors.get(tag.strip().lower()) if isinstance(tag, str) else None
-        number = _coerce_number(raw)
-        if factor is None or number is None:
-            continue
-        out[key] = number * factor
-    return out
-
-
 def sum_real_points(data: Any, prop_key: str) -> float | None:
     """Sum every real (``isRealValue`` not false) point of one summary property.
 
@@ -627,6 +614,8 @@ class SolarOfThingsAPI:
         # Fields from the most recent energy-flow fetch per device, so one
         # poll never fetches it twice (unit lookup + extras).
         self._flow_cache: dict[str, dict[str, Any]] = {}
+        #: Newest sample timestamp seen per device, taken from the response itself.
+        self._sample_times: dict[str, str] = {}
 
         # Determine auth mode
         if user_id and password:
@@ -982,9 +971,81 @@ class SolarOfThingsAPI:
 
         return devices
 
+
     # ─── Time-series (per device) ──────────────────────────────────────────────
 
-    def fetch_latest_data(self, device_id: str) -> dict[str, Any]:
+    def last_sample_time(self, device_id: str) -> str | None:
+        """Timestamp of the newest sample returned by the last fetch."""
+        return self._sample_times.get(device_id)
+
+
+    def fetch_rendered_keys(self, device_id: str) -> set[str]:
+        """Keys the portal is willing to display for this device.
+
+        ``attribute/group`` returns the whole protocol; the same call with
+        ``category=1&renderIn=1`` returns only what the app shows on the device
+        page.  That is the list the user sees, and therefore the list entities
+        should follow — a field the portal never displays (pv2 on a single-MPPT
+        unit, the DC rectification probe) must not become a sensor here."""
+        response = self._get(
+            API_ATTRIBUTE_GROUPS,
+            {"deviceId": device_id, "category": 1, "renderIn": 1},
+        )
+        data = (response.get("data") or {}) if isinstance(response, dict) else {}
+        groups = data.get("attributesGroups")
+        if not isinstance(groups, list):
+            return set()
+        return {
+            attribute["key"]
+            for group in groups
+            if isinstance(group, dict)
+            for attribute in (group.get("attributes") or [])
+            if isinstance(attribute, dict) and isinstance(attribute.get("key"), str)
+        }
+
+
+    def fetch_state_fields(self, device_id: str) -> dict[str, Any]:
+        """Return the fields the device currently reports (state/latest).
+
+        Used as a capability probe: the catalogue lists every attribute the
+        *protocol* defines, which is a superset of what a given model wires up
+        (a single-MPPT unit still lists pv2Voltage).  A field that never
+        appears here is not reported by this device at all.
+        """
+        response = self._get(
+            API_STATE_LATEST, {"deviceId": device_id, "dataSource": 1}
+        )
+        data = (response.get("data") or {}) if isinstance(response, dict) else {}
+        fields = data.get("fields")
+        return fields if isinstance(fields, dict) else {}
+
+
+    def fetch_catalogue(self, device_id: str) -> dict[str, Any]:
+        """Return the device attribute catalogue.
+
+        This is the portal's own definition of what the device exposes: every
+        attribute carries ``isStateAttribute`` / ``isConfigAttribute`` /
+        ``isWritableConfigAttribute`` and, when relevant, its unit and enum
+        values.  Returned raw; ``attributes.parse_catalogue`` turns it into
+        entity specs.  Called once per device and cached by the caller.
+        """
+        return self._get(API_ATTRIBUTE_GROUPS, {"deviceId": device_id})
+
+
+    def fetch_device_details(self, device_id: str) -> dict[str, Any]:
+        """Identity of one device, as the portal's own device card shows it.
+
+        The device list carries a name and nothing else; this call adds the
+        serial, the manufacturer, the rated power and the protocol, which is
+        what ``DeviceInfo`` should carry instead of an id we invent.
+        """
+        response = self._get(API_DEVICE_DETAILS, {"deviceId": device_id})
+        data = (response.get("data") or {}) if isinstance(response, dict) else {}
+        return data if isinstance(data, dict) else {}
+
+    def fetch_latest_data(
+        self, device_id: str, keys: list[str] | None = None, since: str | None = None
+    ) -> dict[str, Any]:
         """Fetch the latest readings for a device (last 1 hour).
 
         The historical time-series endpoint is the primary source.  Several
@@ -994,7 +1055,7 @@ class SolarOfThingsAPI:
         endpoint and translate its field names onto the canonical sensor keys.
         """
         self._flow_cache.pop(device_id, None)
-        latest_values = self._fetch_time_series_values(device_id)
+        latest_values = self._fetch_time_series_values(device_id, keys, since)
 
         flow_fields: dict[str, Any] | None = None
         missing = missing_realtime_keys(latest_values)
@@ -1068,15 +1129,12 @@ class SolarOfThingsAPI:
                         sorted(fields),
                     )
 
-        # Extras first: they fetch (or reuse) this poll's energy-flow payload,
-        # which the per-string split below needs.
-        extras = self._fetch_extras(device_id, flow_fields)
-
-        # Dual-MPPT strings named pv*/pv2* (HPVINV04, #51).  Uses this poll's
-        # energy-flow payload (fallback above, AC-output unit lookup or the
-        # extras fetch); costs no extra call.  Voltages only fill
-        # gaps.  Powers replace the time-series values because the device's
-        # own generationPower has confirmed pvPower is MPPT1, not the total.
+        # Dual-MPPT strings named pv*/pv2* (HPVINV04, #51).  Reads only the
+        # energy-flow payload this poll already has (the fallback above, or the
+        # AC-output unit lookup); a healthy single-string device must not pay an
+        # extra request per poll for a split it cannot use.  Voltages only fill
+        # gaps.  Powers replace the time-series values because the device's own
+        # generationPower has confirmed pvPower is MPPT1, not the total.
         strings = split_pv_strings(
             flow_fields if flow_fields is not None else self._flow_cache.get(device_id)
         )
@@ -1088,47 +1146,50 @@ class SolarOfThingsAPI:
                 latest_values[key] = strings[key]
 
         self._apply_derived_values(latest_values)
-        latest_values["extras"] = extras
+
+        # Last resort for attributes the device writes only when they change
+        # (pvPower, batteryCapacity): the time series has no row for them in
+        # most windows, but the live snapshot always carries the current value.
+        if keys:
+            missing = [key for key in keys if latest_values.get(key) is None]
+            if missing:
+                try:
+                    snapshot = self.fetch_state_fields(device_id)
+                except Exception as err:  # noqa: BLE001 — a gap fill must not fail a poll
+                    _LOGGER.debug(
+                        "SolarOfThings device %s: snapshot gap fill failed: %s",
+                        device_id,
+                        err,
+                    )
+                    snapshot = {}
+                for key in missing:
+                    field = snapshot.get(key)
+                    if isinstance(field, dict) and field.get("value") is not None:
+                        latest_values[key] = field["value"]
+
         return latest_values
 
-    def _fetch_extras(
-        self, device_id: str, fields: dict[str, Any] | None
-    ) -> dict[str, float]:
-        """Unit-tagged extra sensors from energy-flow (#41).
+    def _fetch_time_series_values(
+        self,
+        device_id: str,
+        keys: list[str] | None = None,
+        since: str | None = None,
+    ) -> dict[str, Any]:
+        """Return the latest value per key from the historical time-series API.
 
-        Reuses the fallback's payload when it was fetched this poll; otherwise
-        costs one energy-flow call per poll.  Failures only blank the extras.
+        ``since`` is the timestamp of the newest sample already processed.  It
+        becomes ``fromTime``, so a five-minute poll asks for five minutes of
+        data instead of an hour.  It is clamped to a day: a long outage must not
+        turn one poll into a month of rows.
         """
-        if fields is None:
-            fields = self._flow_cache.get(device_id)
-        if fields is None:
-            if device_id in self._no_energy_flow or device_id in self._no_extras:
-                return {}
-            try:
-                fields = self.fetch_energy_flow(device_id)
-            except TokenExpiredError:
-                raise
-            except EnergyFlowRuleNotConfiguredError:
-                self._no_energy_flow.add(device_id)
-                return {}
-            except Exception as err:  # noqa: BLE001 - extras are optional
-                _LOGGER.debug(
-                    "SolarOfThings device %s: energy-flow extras unavailable: %s",
-                    device_id, err,
-                )
-                return {}
-        extras = map_energy_flow_extras(fields)
-        if not extras and fields:
-            self._no_extras.add(device_id)
-        _LOGGER.debug(
-            "SolarOfThings device %s: energy-flow extras %s", device_id, extras
-        )
-        return extras
-
-    def _fetch_time_series_values(self, device_id: str) -> dict[str, Any]:
-        """Return the latest value per key from the historical time-series API."""
         end_time = self._now()
         start_time = end_time - timedelta(hours=1)
+        if since:
+            parsed = _parse_sample_time(since)
+            if parsed is not None:
+                latest_allowed = end_time - timedelta(minutes=1)
+                earliest_allowed = end_time - timedelta(days=1)
+                start_time = min(max(parsed, earliest_allowed), latest_allowed)
 
         # Some inverter models (e.g. Siseli HPVINV02 / "Inverter Top One"
         # gather protocol) report these three metrics under different key
@@ -1142,7 +1203,7 @@ class SolarOfThingsAPI:
             ("batterySOC", "batteryCapacity"),
         ]
 
-        keys = [
+        default_keys = [
             "pvInputPower",
             "pvPower",
             "acOutputActivePower",
@@ -1161,9 +1222,18 @@ class SolarOfThingsAPI:
             "acInputVoltage",
         ]
 
+        # Catalogue-driven callers pass the list of attributes their device
+        # declares as readings; without one, the historical default applies.
+        # (Assigning the defaults to `keys` would have clobbered the argument
+        # before it was ever read.)
+        keys = list(dict.fromkeys(keys or default_keys))
+
         request_body = {
             "deviceId": device_id,
-            "count": 2000,
+            # Only the newest sample per key is used, and the series is sampled
+            # every few minutes: 50 points cover several hours without asking
+            # the API for 2000 rows per key on every poll.
+            "count": 50,
             "page": 1,
             "fromTime": self._format_time(start_time),
             "toTime": self._format_time(end_time),
@@ -1181,10 +1251,21 @@ class SolarOfThingsAPI:
         payload_data = (data.get("data") or {}).get("payload") or {}
         fields = payload_data.get("fields") or {}
 
+        # The payload carries one timestamp per column, shared by every field.
+        stamps = payload_data.get("timeSeries") or []
+        newest = stamps[-1] if stamps else None
+        if isinstance(newest, str) and newest:
+            self._sample_times[device_id] = newest
+
         latest_values: dict[str, Any] = {}
         for key, arr in fields.items():
-            if isinstance(arr, list) and arr:
-                latest_values[key] = arr[-1]
+            if not isinstance(arr, list) or not arr:
+                continue
+            # The series is sparse: the newest sample can be null while older
+            # ones in the same window carry a value (#35 did the same for the
+            # energy-flow gap fill).
+            value = next((item for item in reversed(arr) if item is not None), None)
+            latest_values[key] = value
 
         # Some inverter models (e.g. Siseli HPVINV02) report pvInputPower,
         # acOutputActivePower and batterySOC under an alternate key name
@@ -1233,6 +1314,7 @@ class SolarOfThingsAPI:
                 latest_values["pvInputPower"] = converted * 1000.0
 
         return latest_values
+
 
     def _ac_output_unit_scale(self, device_id: str) -> float:
         """Return the factor that turns time-series acOutputActivePower into W.
@@ -1615,6 +1697,34 @@ class SolarOfThingsAPI:
         """Set battery charge limit (0–100 %)."""
         key = self._resolve_write_key("batteryChargeLimit", settings)
         self._write_setting(device_id, key, percent)
+
+    def set_max_charging_current(
+        self, device_id: str, amps: int, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the total charging current limit in amps."""
+        key = self._resolve_write_key("maximumChargingCurrentSetting", settings)
+        self._write_setting(device_id, key, int(amps))
+
+    def set_max_mains_charging_current(
+        self, device_id: str, amps: int, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the charging current limit drawn from the mains, in amps."""
+        key = self._resolve_write_key("maximumMainsChargingCurrentSetting", settings)
+        self._write_setting(device_id, key, int(amps))
+
+    def set_charging_window(
+        self, device_id: str, window: str, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the AC charging window as "HH:MM~HH:MM" ("00:00~00:00" disables it)."""
+        key = self._resolve_write_key("acChargingTime", settings)
+        self._write_setting(device_id, key, window)
+
+    def set_grid_feeding_window(
+        self, device_id: str, window: str, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Set the grid feed-in window as "HH:MM~HH:MM"."""
+        key = self._resolve_write_key("batteryEnergyGridFeedingTime", settings)
+        self._write_setting(device_id, key, window)
 
     def set_battery_discharge_limit(
         self, device_id: str, percent: int, settings: dict[str, Any] | None = None
