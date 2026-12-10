@@ -1,14 +1,23 @@
 """Tests for the charging current and schedule window controls.
 
 The windows are the only settings this integration sends as a string, and the
-device accepts them in exactly one shape: eleven characters, two ends joined by a
-tilde. A malformed value is refused before it reaches the API, because the write
-endpoint answers a bare error code with no hint about the expected format.
+device accepts them in exactly one shape: eleven characters, two ends joined by
+a tilde. A malformed value is refused before it reaches the API, because the
+write endpoint answers a bare error code with no hint about the expected format.
 """
 from __future__ import annotations
 
 from custom_components.solar_of_things.api import SolarOfThingsAPI, resolve_setting_key
-from custom_components.solar_of_things.text import is_valid_window
+from custom_components.solar_of_things.const import DOMAIN
+from custom_components.solar_of_things.number import (
+    SolarOfThingsMaxChargingCurrentNumber,
+    SolarOfThingsMaxMainsChargingCurrentNumber,
+)
+from custom_components.solar_of_things.text import (
+    WINDOWS,
+    SolarOfThingsWindowText,
+    is_valid_window,
+)
 
 DEVICE_SETTINGS = {
     "acChargingTime": {"key": "acChargingTime", "value": "00:00~01:00", "valueDisplay": "00:00~01:00"},
@@ -16,6 +25,17 @@ DEVICE_SETTINGS = {
     "maximumChargingCurrentSetting": {"key": "maximumChargingCurrentSetting", "value": 50},
     "maximumMainsChargingCurrentSetting": {"key": "maximumMainsChargingCurrentSetting", "value": 90},
 }
+
+
+class _Coordinator:
+    """Just enough coordinator for an entity to be constructed offline."""
+
+    def __init__(self, data=None, success: bool = True) -> None:
+        self.data = data if data is not None else {}
+        self.last_update_success = success
+
+    async def async_request_refresh(self) -> None:
+        return None
 
 
 def test_window_accepts_the_documented_shape():
@@ -75,3 +95,61 @@ def test_currents_are_sent_as_integers():
     api.set_max_mains_charging_current("dev1", 90)
     assert sent["key"] == "maximumMainsChargingCurrentSetting"
     assert sent["value"] == 90
+
+
+# ─── The entities themselves ──────────────────────────────────────────────────
+
+def _number(cls, settings=None):
+    return cls(
+        object.__new__(SolarOfThingsAPI),
+        _Coordinator({"settings": settings or {}, "device_meta": {}}),
+        "station",
+        "device",
+        "Inverter",
+    )
+
+
+def _window(window, settings=None):
+    return SolarOfThingsWindowText(
+        object.__new__(SolarOfThingsAPI),
+        _Coordinator({"settings": settings or {}, "device_meta": {}}),
+        "station",
+        "device",
+        "Inverter",
+        window,
+    )
+
+
+def test_the_new_numbers_use_the_same_unique_id_shape():
+    assert _number(SolarOfThingsMaxChargingCurrentNumber).unique_id == (
+        f"{DOMAIN}_station_device_maximum_charging_current"
+    )
+    assert _number(SolarOfThingsMaxMainsChargingCurrentNumber).unique_id == (
+        f"{DOMAIN}_station_device_maximum_mains_charging_current"
+    )
+
+
+def test_the_new_numbers_report_unavailable_without_their_setting():
+    for cls in (SolarOfThingsMaxChargingCurrentNumber, SolarOfThingsMaxMainsChargingCurrentNumber):
+        entity = _number(cls, {"somethingElse": {"value": 1}})
+        assert entity.available is False
+
+
+def test_the_new_windows_are_unavailable_without_their_setting():
+    entity = _window(WINDOWS[0])
+    assert entity.available is False
+    assert entity.native_value is None
+
+
+def test_the_new_windows_read_their_value_when_present():
+    entity = _window(WINDOWS[0], {"acChargingTime": {"value": "07:00~15:00"}})
+    assert entity.available is True
+    assert entity.native_value == "07:00~15:00"
+
+
+def test_a_device_with_no_windows_is_set_up_without_an_exception():
+    # Every device gets the text entities; a unit that exposes neither window
+    # must simply show them unavailable instead of failing setup.
+    for window in WINDOWS:
+        entity = _window(window, {"batteryChargeLimit": {"value": 80}})
+        assert entity.available is False
