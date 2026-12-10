@@ -455,13 +455,32 @@ def merge_sticky(previous: dict[str, Any], fresh: dict[str, Any]) -> dict[str, A
 _CAMEL_BOUNDARY = re.compile(r"(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 
-def unique_suffix(key: str) -> str:
-    """Stable snake_case suffix for a control's unique id.
+#: Unique-id suffixes the controls had before entities came from the
+#: catalogue.  These are *not* slugs of the API key: the integration named the
+#: entity after what it does (``operating_mode``), while the catalogue names the
+#: setting (``outputSourcePrioritySetting``).  Keeping the old suffix is what
+#: keeps an existing registry entry instead of creating a twin next to an
+#: orphaned row.
+LEGACY_CONTROL_IDS: dict[str, str] = {
+    "outputSourcePrioritySetting": "operating_mode",
+    "chargerSourcePrioritySetting": "battery_priority",
+    "acInputRangeSetting": "grid_charging",
+    "batteryPowerLimitingSetting": "grid_feed_in",
+    "batteryChargeLimit": "battery_charge_limit",
+    "batteryDischargeLimit": "battery_discharge_limit",
+    "gridChargeLimit": "grid_charge_limit",
+    "acChargingTime": "ac_charging_window",
+    "batteryEnergyGridFeedingTime": "grid_feeding_window",
+}
 
-    The control platforms have always used snake_case suffixes
-    (``battery_charge_limit``); the catalogue names the same setting in
-    camelCase (``batteryChargeLimit``).  Slugging the key keeps existing
-    entities in the registry instead of leaving them orphaned next to a
-    duplicate.
+
+def unique_suffix(key: str) -> str:
+    """Stable suffix for a control's unique id.
+
+    Prefers the name the entity already had (``LEGACY_CONTROL_IDS``); otherwise
+    slugs the camelCase catalogue key into the snake_case shape these platforms
+    have always used, so a new control and an old one look the same.
     """
+    if key in LEGACY_CONTROL_IDS:
+        return LEGACY_CONTROL_IDS[key]
     return _CAMEL_BOUNDARY.sub("_", key).lower()
