@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import logging
 
-from homeassistant.components.switch import SwitchDeviceClass, SwitchEntity
+from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
@@ -11,6 +11,7 @@ from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
 from .api import resolve_setting_key
 from .device import inverter_device_info
+from .catalogue import PLATFORM_SWITCH, build_specs, unique_suffix
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
@@ -23,37 +24,26 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
     device_coordinators = data["device_coordinators"]
 
     entities: list[SwitchEntity] = []
+    catalogues = data.get("catalogues") or {}
+    voltage_family = data.get("voltage_family")
 
     for device_id, coordinator in device_coordinators.items():
         device_name = (coordinator.device_meta or {}).get("name") or device_id
+        catalogue = catalogues.get(device_id)
+        specs = [
+            spec
+            for spec in build_specs(catalogue, voltage_family).values()
+            if spec.platform == PLATFORM_SWITCH
+        ] if catalogue else []
+
         entities.extend(
-            [
-                SolarOfThingsGridChargingSwitch(api, coordinator, station_id, device_id, device_name),
-                SolarOfThingsGridFeedInSwitch(api, coordinator, station_id, device_id, device_name),
-                SolarOfThingsBackupModeSwitch(api, coordinator, station_id, device_id, device_name),
-            ]
+            SolarOfThingsCatalogueSwitch(
+                api, coordinator, station_id, device_id, device_name, spec
+            )
+            for spec in specs
         )
 
     async_add_entities(entities)
-
-
-def _setting_value(coordinator_data: dict | None, canonical_key: str) -> int | None:
-    """Extract the integer value for a canonical setting from coordinator data.
-
-    Resolves through resolve_setting_key() so a firmware that exposes this
-    control under a different key name (#18) still reads its real state
-    instead of showing unknown.
-    """
-    settings = ((coordinator_data or {}).get("settings") or {})
-    key = resolve_setting_key(settings, canonical_key)
-    entry = settings.get(key) if key else None
-    if entry is None:
-        return None
-    raw = entry.get("value") if isinstance(entry, dict) else entry
-    try:
-        return int(raw)
-    except (TypeError, ValueError):
-        return None
 
 
 class _BaseSwitch(CoordinatorEntity, SwitchEntity):
@@ -90,107 +80,50 @@ class _BaseSwitch(CoordinatorEntity, SwitchEntity):
         return resolve_setting_key(settings, self._canonical_key) is not None
 
 
-class SolarOfThingsGridChargingSwitch(_BaseSwitch):
-    """Switch for AC Input Range setting (acInputRangeSetting).
+class SolarOfThingsCatalogueSwitch(_BaseSwitch):
+    """A two-state setting (Off/On) described by the catalogue."""
 
-    0 = Appliance mode – wide input voltage range, grid charging allowed.
-    1 = UPS mode – narrow voltage range, stricter bypass behaviour.
-    The switch reports ON when the inverter is in Appliance (grid-charging) mode.
-    """
-
-    _canonical_key = "acInputRangeSetting"
-
-    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
+    def __init__(
+        self,
+        api,
+        coordinator,
+        station_id: str,
+        device_id: str,
+        device_name: str,
+        spec,
+    ) -> None:
         super().__init__(api, coordinator, station_id, device_id, device_name)
-        self._attr_name = f"{device_name} Grid Charging (AC Input Range)"
-        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_grid_charging"
-        self._attr_device_class = SwitchDeviceClass.SWITCH
-        self._attr_icon = "mdi:transmission-tower"
+        self._spec = spec
+        self._canonical_key = spec.key
+        self._attr_name = spec.name
+        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_{unique_suffix(spec.key)}"
+        # ("0", "Off"), ("1", "On") on every firmware seen so far; take the
+        # values from the catalogue rather than hardcoding them.
+        self._off_value = spec.choices[0][0] if spec.choices else "0"
+        self._on_value = spec.choices[1][0] if len(spec.choices) > 1 else "1"
+
+    def _raw_value(self) -> str | None:
+        settings = (self.coordinator.data or {}).get("settings") or {}
+        key = resolve_setting_key(settings, self._canonical_key)
+        entry = settings.get(key) if key else None
+        raw = entry.get("value") if isinstance(entry, dict) else entry
+        return None if raw is None else str(raw)
 
     @property
     def is_on(self) -> bool | None:
-        val = _setting_value(self.coordinator.data, self._canonical_key)
-        if val is None:
+        raw = self._raw_value()
+        if raw is None:
             return None
-        return val == 0  # 0=Appliance (charging OK), 1=UPS (bypass)
+        return raw == self._on_value
 
-    async def async_turn_on(self, **kwargs):
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(self._api.set_grid_charging, self._device_id, True, settings)
+    async def async_turn_on(self, **kwargs) -> None:
+        await self.hass.async_add_executor_job(
+            self._api._write_setting, self._device_id, self._canonical_key, self._on_value
+        )
         await self.coordinator.async_request_refresh()
 
-    async def async_turn_off(self, **kwargs):
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(self._api.set_grid_charging, self._device_id, False, settings)
-        await self.coordinator.async_request_refresh()
-
-
-class SolarOfThingsGridFeedInSwitch(_BaseSwitch):
-    """Switch for GRID grid switch (batteryPowerLimitingSetting).
-
-    0 = OFF (grid switch disabled / feed-in off).
-    1 = ON  (grid switch enabled / feed-in on).
-    """
-
-    _canonical_key = "batteryPowerLimitingSetting"
-
-    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
-        super().__init__(api, coordinator, station_id, device_id, device_name)
-        self._attr_name = f"{device_name} Grid Feed-In"
-        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_grid_feed_in"
-        self._attr_device_class = SwitchDeviceClass.SWITCH
-        self._attr_icon = "mdi:transmission-tower-export"
-
-    @property
-    def is_on(self) -> bool | None:
-        val = _setting_value(self.coordinator.data, self._canonical_key)
-        if val is None:
-            return None
-        return val == 1  # 1=ON
-
-    async def async_turn_on(self, **kwargs):
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(self._api.set_grid_feed_in, self._device_id, True, settings)
-        await self.coordinator.async_request_refresh()
-
-    async def async_turn_off(self, **kwargs):
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(self._api.set_grid_feed_in, self._device_id, False, settings)
-        await self.coordinator.async_request_refresh()
-
-
-class SolarOfThingsBackupModeSwitch(_BaseSwitch):
-    """Switch that maps to Output Source Priority SBU (backup/off-grid biased).
-
-    ON  → outputSourcePrioritySetting = 2 (SBU: Solar+Battery first, grid last).
-    OFF → outputSourcePrioritySetting = 1 (SUB: Solar first, grid as supplement).
-
-    Note: turning this switch ON will also change the Operating Mode select entity
-    to 'Solar+Battery First (SBU)', which is the expected behaviour.
-    """
-
-    _canonical_key = "outputSourcePrioritySetting"
-
-    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
-        super().__init__(api, coordinator, station_id, device_id, device_name)
-        self._attr_name = f"{device_name} Backup Mode (SBU Priority)"
-        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_backup_mode"
-        self._attr_device_class = SwitchDeviceClass.SWITCH
-        self._attr_icon = "mdi:battery-lock"
-
-    @property
-    def is_on(self) -> bool | None:
-        val = _setting_value(self.coordinator.data, self._canonical_key)
-        if val is None:
-            return None
-        return val == 2  # SBU
-
-    async def async_turn_on(self, **kwargs):
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(self._api.set_backup_mode, self._device_id, True, settings)
-        await self.coordinator.async_request_refresh()
-
-    async def async_turn_off(self, **kwargs):
-        settings = (self.coordinator.data or {}).get("settings")
-        await self.hass.async_add_executor_job(self._api.set_backup_mode, self._device_id, False, settings)
+    async def async_turn_off(self, **kwargs) -> None:
+        await self.hass.async_add_executor_job(
+            self._api._write_setting, self._device_id, self._canonical_key, self._off_value
+        )
         await self.coordinator.async_request_refresh()

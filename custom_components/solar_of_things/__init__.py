@@ -32,6 +32,8 @@ from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import device_registry as dr
+from homeassistant.helpers.storage import Store
+from homeassistant.util import dt as dt_util
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 from .api import SolarOfThingsAPI, TokenExpiredError
@@ -58,6 +60,111 @@ PLATFORMS: list[Platform] = [
     Platform.SWITCH,
     Platform.TEXT,
 ]
+
+#: The attribute catalogue only changes with a firmware update, so it is cached
+#: on disk and refreshed daily.  A failed refresh keeps the previous catalogue:
+#: entity discovery must never depend on one successful network call.
+CATALOGUE_CACHE_VERSION = 1
+CATALOGUE_TTL = timedelta(hours=24)
+
+
+
+
+def _compact_catalogue(payload: dict[str, Any]) -> dict[str, Any]:
+    """Trim the catalogue before caching it.
+
+    The raw response is ~1 MB because every enum value carries a dozen
+    translations this integration never reads.  Keeping only the fields that
+    drive entity creation brings the cache down to a few tens of kilobytes.
+    """
+    data = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    keep = (
+        "key",
+        "nameDisplay",
+        "name",
+        "unit",
+        "orderNumber",
+        "valueType",
+        # renderIn decides which entities exist at all (readings need the
+        # Details bit, settings the Device Settings bit).  Dropping it from the
+        # cache silently disabled both rules on every subsequent start.
+        "renderIn",
+        "isStateAttribute",
+        "isConfigAttribute",
+        "isWritableConfigAttribute",
+        "isReadableConfigAttribute",
+    )
+    groups = []
+    for group in data.get("attributesGroups") or []:
+        if not isinstance(group, dict):
+            continue
+        attributes = []
+        for attribute in group.get("attributes") or []:
+            if not isinstance(attribute, dict):
+                continue
+            compact = {field: attribute.get(field) for field in keep}
+            compact["enumValues"] = [
+                {"value": enum.get("value"), "text": enum.get("text")}
+                for enum in attribute.get("enumValues") or []
+                if isinstance(enum, dict)
+            ]
+            attributes.append(compact)
+        groups.append({"name": group.get("name"), "attributes": attributes})
+    return {
+        "data": {
+            "gatherProtocolVersionId": data.get("gatherProtocolVersionId"),
+            "attributesGroups": groups,
+        }
+    }
+
+
+
+
+class _CatalogueStore(Store):
+    """Per-device on-disk cache of the raw attribute catalogue."""
+
+    def __init__(self, hass: HomeAssistant, device_id: str) -> None:
+        super().__init__(hass, CATALOGUE_CACHE_VERSION, f"{DOMAIN}.catalogue.{device_id}")
+
+
+
+
+async def _async_load_catalogue(
+    hass: HomeAssistant, api: SolarOfThingsAPI, device_id: str
+) -> Catalogue:
+    """Return the device catalogue, from cache when it is still fresh."""
+    store = _CatalogueStore(hass, device_id)
+    cached = await store.async_load()
+    payload = cached.get("payload") if isinstance(cached, dict) else None
+    fetched_at = cached.get("fetched_at") if isinstance(cached, dict) else None
+
+    if isinstance(payload, dict) and isinstance(fetched_at, str):
+        try:
+            age = dt_util.utcnow() - dt_util.parse_datetime(fetched_at)
+        except (TypeError, ValueError):
+            age = None
+        if age is not None and age < CATALOGUE_TTL:
+            return parse_catalogue(payload)
+
+    try:
+        fresh = await hass.async_add_executor_job(api.fetch_catalogue, device_id)
+    except Exception as err:  # noqa: BLE001 — a cache miss must not fail setup
+        _LOGGER.warning(
+            "SolarOfThings device %s: catalogue refresh failed (%s); using cached copy",
+            device_id,
+            err,
+        )
+        return parse_catalogue(payload if isinstance(payload, dict) else {})
+
+    if isinstance(fresh, dict) and fresh:
+        await store.async_save(
+            {
+                "fetched_at": dt_util.utcnow().isoformat(),
+                "payload": _compact_catalogue(fresh),
+            }
+        )
+        return parse_catalogue(fresh)
+    return parse_catalogue(payload if isinstance(payload, dict) else {})
 
 DEVICE_UPDATE_INTERVAL = timedelta(minutes=5)
 STATION_UPDATE_INTERVAL = timedelta(minutes=30)
@@ -159,11 +266,35 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         ]
 
     device_coordinators: dict[str, SolarOfThingsDeviceCoordinator] = {}
+    catalogues: dict[str, Catalogue] = {}
+    supported_keys: set[str] | None = None
 
     for dev in devices:
         device_id = str(dev.get("id") or "")
         if not device_id:
             continue
+
+        # The catalogue is the device's own definition of what it exposes; it
+        # is cached on disk because it only changes with a firmware update.
+        catalogue = await _async_load_catalogue(hass, api, device_id)
+        catalogues[device_id] = catalogue
+
+        # Which attributes the portal actually displays for this device.  The
+        # catalogue alone is the whole protocol and would create entities for
+        # fields this unit never shows.
+        try:
+            supported_keys = await hass.async_add_executor_job(
+                api.fetch_rendered_keys, device_id
+            )
+        except Exception as err:  # noqa: BLE001 — a probe failure must not block setup
+            _LOGGER.warning(
+                "SolarOfThings device %s: display list unavailable (%s); "
+                "creating entities from the catalogue alone",
+                device_id,
+                err,
+            )
+            supported_keys = None
+
         c = SolarOfThingsDeviceCoordinator(
             hass=hass,
             api=api,
@@ -171,9 +302,43 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
             device=device_id,
             device_meta=dev,
             entry=entry,
+            catalogue=catalogue,
         )
-        await c.async_config_entry_first_refresh()
+
+        # Setup must not wait for telemetry.  The settings cache is small and
+        # tells us which controls the device has and which battery family it
+        # is, so it is fetched here; the time-series poll (a hundred keys) runs
+        # in the background and fills the sensors a few seconds later.
+        try:
+            settings = await hass.async_add_executor_job(api.fetch_settings, device_id)
+        except Exception as err:  # noqa: BLE001 — start degraded, poll later
+            _LOGGER.warning(
+                "SolarOfThings device %s: settings prefetch failed (%s); "
+                "controls will fill in on the next poll",
+                device_id,
+                err,
+            )
+            settings = {}
+
+        c.data = {
+            "time_series": {},
+            "settings": settings or {},
+            "device": device_id,
+            "station_id": station_id,
+            "device_meta": dev,
+        }
+        hass.async_create_background_task(
+            c.async_refresh(), name=f"{DOMAIN}_first_poll_{device_id}"
+        )
         device_coordinators[device_id] = c
+
+    # Battery voltage family decides which ranges the voltage controls may be
+    # offered with; unknown means "no voltage controls at all".
+    voltage_family = None
+    for coordinator in device_coordinators.values():
+        voltage_family = detect_voltage_family((coordinator.data or {}).get("settings"))
+        if voltage_family is not None:
+            break
 
     hass.data[DOMAIN][entry.entry_id] = {
         "api": api,
@@ -181,6 +346,9 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
         "station_coordinator": station_coordinator,
         "device_coordinators": device_coordinators,
         "devices": devices,
+        "catalogues": catalogues,
+        "supported_keys": supported_keys,
+        "voltage_family": voltage_family,
     }
 
     # Register the station hub device BEFORE the platforms are forwarded, so
@@ -249,8 +417,6 @@ class SolarOfThingsStationCoordinator(DataUpdateCoordinator):
             raise UpdateFailed(f"Token expired: {err}") from err
         except Exception as err:
             raise UpdateFailed(f"Station update failed: {err}") from err
-
-
 class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
     """Fetch device-level telemetry + settings."""
 
@@ -262,12 +428,17 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
         device: str,
         device_meta: dict[str, Any],
         entry: ConfigEntry,
+        catalogue: Catalogue | None = None,
     ) -> None:
         self.api = api
         self.station_id = station_id
         self.device_id = device
         self.device_meta = device_meta
         self._entry = entry
+        self.catalogue = catalogue
+        #: Newest sample already published; sent back as ``fromTime`` and used
+        #: to skip a cycle when the device produced nothing new.
+        self._last_sample: str | None = None
         super().__init__(
             hass,
             _LOGGER,
@@ -277,12 +448,37 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
+            keys = self.catalogue.state_keys() if self.catalogue else None
             time_series = await self.hass.async_add_executor_job(
-                self.api.fetch_latest_data, self.device_id
+                self.api.fetch_latest_data, self.device_id, keys, self._last_sample
             )
             settings = await self.hass.async_add_executor_job(
                 self.api.fetch_settings, self.device_id
             )
+
+            sample = self.api.last_sample_time(self.device_id)
+            if sample and sample == self._last_sample and self.data:
+                # The device has not produced a sample since the previous poll
+                # (it writes every ~6 min, we poll every 5).  Republishing the
+                # same readings would only churn the recorder, so keep the
+                # previous telemetry and refresh the settings alone.
+                _LOGGER.debug(
+                    "SolarOfThings device %s: no new sample since %s",
+                    self.device_id,
+                    sample,
+                )
+                refreshed = dict(self.data)
+                refreshed["settings"] = settings
+                return refreshed
+
+            self._last_sample = sample or self._last_sample
+
+            # Keep the previous value of any key this poll did not carry: the
+            # incremental window means a slowly updated field is simply absent
+            # from most responses.
+            previous = (self.data or {}).get("time_series") or {}
+            time_series = merge_sticky(previous, time_series)
+
             return {
                 "time_series": time_series,
                 "settings": settings,
