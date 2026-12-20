@@ -1,0 +1,4 @@
+# Test dependencies. pytest-homeassistant-custom-component pins the matching
+# homeassistant release; bump it together with hacs.json's minimum HA version.
+pytest-homeassistant-custom-component==0.13.375
+pycryptodome>=3.9.0
