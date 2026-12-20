@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.0] - 2026-12-19
+
+### Added
+- **Max Total Charge Current** slider (`maxTotalChargeCurrentSetting`, 10–110 A, step 10). Tested read and write on a PowMr POW-SPH-6KW. Thanks to @leontevalentin (#61).
+- **Maximum Charging Current** and **Maximum Mains Charging Current** sliders (`maximumChargingCurrentSetting`, `maximumMainsChargingCurrentSetting`, 0–200 A; 0 A pauses the charger). The inverter rejects values above its own rating.
+- **AC Charging Window** and **Grid Feed-In Window** text entities (`acChargingTime`, `batteryEnergyGridFeedingTime`), written as `HH:MM~HH:MM`; `00:00~00:00` disables the window. Badly formatted values are rejected before anything is sent. Thanks to @augustynski-lukasz (#67).
+- All new controls are created only when the inverter's settings include their key, so other models get no dead controls.
+
+### Fixed
+- **Token refresh requests are now signed, and a network blip no longer opens a re-authentication prompt.** Only a real credential rejection asks you to log in again; DNS or connection errors retry on the next poll. The re-auth form no longer pre-fills the stored password. Thanks to @muradjabir (#55).
+
 ## [2.9.3] - 2026-11-11
 
 ### Fixed
