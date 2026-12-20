@@ -146,6 +146,6 @@ def test_existing_setters_still_write_the_same_keys():
 def test_setting_aliases_are_untouched():
     # The firmware that exposes the same control under another name must keep
     # resolving exactly as before.
-    aliases = SETTING_KEY_ALIASES["outputSourcePrioritySetting"]
-    assert resolve_setting_key({"setOutputSourcePriority": {}}, "outputSourcePrioritySetting") == aliases[-1]
+    assert "setOutputSourcePriority" in SETTING_KEY_ALIASES["outputSourcePrioritySetting"]
+    assert resolve_setting_key({"setOutputSourcePriority": {}}, "outputSourcePrioritySetting") == "setOutputSourcePriority"
     assert resolve_setting_key({"none": {}}, "batteryChargeLimit") is None
