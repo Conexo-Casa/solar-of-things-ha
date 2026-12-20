@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.10.1] - 2026-12-20
+
+### Fixed
+- **PV Input Power, PV1 Input Power and PV2 Input Power showed kW numbers as W on PowMr ECO / MEGA-ECO** (e.g. 2.07 instead of 2074 W) (#70). The time-series data sends these with no unit; the integration now takes the unit from the inverter's own energy-flow tag for the same key, as it already did for AC Output Power. Inverters that tag W, or don't tag at all, are unchanged, and no extra API calls are made. Readings already stored in long-term statistics are not rewritten. Thanks to @freeewilly for the capture.
+
 ## [2.10.0] - 2026-12-19
 
 ### Added

@@ -452,6 +452,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** for full history.
 
 | Version | Highlights |
 |---|---|
+| **v2.10.1** | PV power in kW on PowMr ECO / MEGA-ECO now converted to W |
 | **v2.10.0** | Charge-current sliders, AC charging / grid feed-in windows, signed token refresh (no false re-auth) |
 | **v2.9.3** | Dual-MPPT HPVINV04: PV1/PV2 Input Voltage and per-string power, PV Input = PV1 + PV2 |
 | **v2.9.2** | Install from the HA 2026.11 Marketplace; hassfest/HACS validation |
