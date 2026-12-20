@@ -21,7 +21,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.14"
 
       - name: Install dependencies
         run: |
@@ -79,12 +79,9 @@ jobs:
           python3 -m py_compile *.py
           echo "Python syntax OK"
 
-      - name: Run unit tests (if present)
-        run: |
-          pip install --quiet pytest pytest-asyncio || true
-          if [ -d tests ]; then
-            python3 -m pytest tests/ -v --tb=short \
-              || echo "Tests completed (failures tolerated without full HA fixtures)"
-          else
-            echo "No tests directory — skipping"
-          fi
+      - name: Install test dependencies
+        run: python3 -m pip install --quiet -r requirements_test.txt
+
+      - name: Run unit tests
+        # Must fail the job: a test failure is a real regression.
+        run: python3 -m pytest tests/ --tb=short -q
