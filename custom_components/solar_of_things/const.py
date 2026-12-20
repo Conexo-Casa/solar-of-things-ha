@@ -350,6 +350,9 @@ CATALOGUE_LIMITS: dict[str, tuple[float, float, float]] = {
     # the charger off while the load keeps running from the grid (bypass).
     "maximumChargingCurrentSetting": (0.0, 200.0, 1.0),
     "maximumMainsChargingCurrentSetting": (0.0, 200.0, 1.0),
+    # Added upstream (#61) while this branch was in review; the range is the
+    # one that control shipped with (10-110 A, step 10).
+    "maxTotalChargeCurrentSetting": (10.0, 110.0, 10.0),
     "dischargeCurrentLimit": (1.0, 300.0, 1.0),
 }
 

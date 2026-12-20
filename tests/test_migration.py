@@ -69,6 +69,7 @@ LEGACY_CONTROLS = (
     ("batteryChargeLimit", "battery_charge_limit", "number", "%"),
     ("batteryDischargeLimit", "battery_discharge_limit", "number", "%"),
     ("gridChargeLimit", "grid_charge_limit", "number", "W"),
+    ("maxTotalChargeCurrentSetting", "max_total_charge_current", "number", "A"),
     ("outputSourcePrioritySetting", "operating_mode", "select", ""),
     ("chargerSourcePrioritySetting", "battery_priority", "select", ""),
     ("acInputRangeSetting", "grid_charging", "switch", ""),
@@ -86,6 +87,7 @@ LEGACY_SETTERS = (
     "set_battery_charge_limit",
     "set_battery_discharge_limit",
     "set_grid_charge_limit",
+    "set_max_total_charge_current",
 )
 
 

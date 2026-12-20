@@ -471,6 +471,7 @@ LEGACY_CONTROL_IDS: dict[str, str] = {
     "gridChargeLimit": "grid_charge_limit",
     "acChargingTime": "ac_charging_window",
     "batteryEnergyGridFeedingTime": "grid_feeding_window",
+    "maxTotalChargeCurrentSetting": "max_total_charge_current",
 }
 
 
