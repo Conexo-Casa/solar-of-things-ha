@@ -174,6 +174,11 @@ this project, not a fallback.
 | `{device} Battery Charge Limit` | 0 – 100 | 1 | % | Maximum SOC target for charging |
 | `{device} Battery Discharge Limit` | 0 – 100 | 1 | % | Minimum SOC before stopping discharge |
 | `{device} Grid Charge Limit` | 0 – 5000 | 100 | W | Max grid power used for battery charging |
+| `{device} Max Total Charge Current` | 10 – 110 | 10 | A | Total battery charge current limit (`maxTotalChargeCurrentSetting`) |
+| `{device} Maximum Charging Current` | 0 – 200 | 1 | A | Charging current limit, mains + PV (`maximumChargingCurrentSetting`); 0 = charger off |
+| `{device} Maximum Mains Charging Current` | 0 – 200 | 1 | A | Charging current limit from the grid (`maximumMainsChargingCurrentSetting`) |
+
+Charge-current sliders appear only on inverters whose settings include that key. The inverter rejects values above its own rating.
 
 ### Select Entities (Dropdowns)
 
@@ -189,6 +194,13 @@ this project, not a fallback.
 | `{device} Grid Charging (AC Input Range)` | Allow/deny battery charging from the grid (Appliance vs UPS mode) |
 | `{device} Grid Feed-In` | Allow/deny exporting excess power to the grid |
 | `{device} Backup Mode (SBU Priority)` | Reserve battery capacity for power outages (SBU vs SUB priority) |
+
+### Text Entities
+
+| Entity | Format | Description |
+|---|---|---|
+| `{device} AC Charging Window` | `HH:MM~HH:MM` | When the battery may charge from the grid; `00:00~00:00` = disabled |
+| `{device} Grid Feed-In Window` | `HH:MM~HH:MM` | When battery energy may be fed to the grid; `00:00~00:00` = disabled |
 
 ---
 
@@ -440,6 +452,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** for full history.
 
 | Version | Highlights |
 |---|---|
+| **v2.10.0** | Charge-current sliders, AC charging / grid feed-in windows, signed token refresh (no false re-auth) |
 | **v2.9.3** | Dual-MPPT HPVINV04: PV1/PV2 Input Voltage and per-string power, PV Input = PV1 + PV2 |
 | **v2.9.2** | Install from the HA 2026.11 Marketplace; hassfest/HACS validation |
 | **v2.9.1** | Manyi extra sensors: solar charging current, input/output voltage and frequency, temperatures |
