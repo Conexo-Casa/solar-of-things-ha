@@ -8,10 +8,12 @@ write endpoint answers a bare error code with no hint about the expected format.
 from __future__ import annotations
 
 from custom_components.solar_of_things.api import SolarOfThingsAPI, resolve_setting_key
-from custom_components.solar_of_things.const import DOMAIN
-from custom_components.solar_of_things.number import (
-    SolarOfThingsMaxChargingCurrentNumber,
-    SolarOfThingsMaxMainsChargingCurrentNumber,
+from custom_components.solar_of_things.catalogue import classify, parse_catalogue
+from custom_components.solar_of_things.const import (
+    CATALOGUE_LIMITS,
+    CATALOGUE_RENDER_SETTINGS,
+    CATALOGUE_WINDOW_KEYS,
+    DOMAIN,
 )
 from custom_components.solar_of_things.text import (
     WINDOWS,
@@ -97,16 +99,58 @@ def test_currents_are_sent_as_integers():
     assert sent["value"] == 90
 
 
-# ─── The entities themselves ──────────────────────────────────────────────────
+# ─── The controls themselves ──────────────────────────────────────────────────
 
-def _number(cls, settings=None):
-    return cls(
-        object.__new__(SolarOfThingsAPI),
-        _Coordinator({"settings": settings or {}, "device_meta": {}}),
-        "station",
-        "device",
-        "Inverter",
-    )
+def _control_spec(key: str, unit: str):
+    """The spec the catalogue produces for one writable setting."""
+    payload = {
+        "code": 0,
+        "data": {
+            "attributesGroups": [
+                {
+                    "name": "Device Settings",
+                    "attributes": [
+                        {
+                            "key": key,
+                            "nameDisplay": key,
+                            "unit": unit,
+                            "isConfigAttribute": True,
+                            "isWritableConfigAttribute": True,
+                            "renderIn": CATALOGUE_RENDER_SETTINGS,
+                        }
+                    ],
+                }
+            ]
+        },
+    }
+    spec = classify(parse_catalogue(payload).attributes[0])
+    assert spec is not None, f"{key} did not become an entity"
+    return spec
+
+
+def test_the_charging_currents_become_number_controls():
+    for key in ("maximumChargingCurrentSetting", "maximumMainsChargingCurrentSetting"):
+        spec = _control_spec(key, "A")
+        assert spec.platform == "number"
+        assert spec.unit == "A"
+        assert spec.limits == (0, 200, 1)
+
+
+def test_the_windows_never_become_a_second_control():
+    # The static text entities own these two keys; the catalogue must classify
+    # them as text so nothing creates a duplicate slider or sensor.
+    for key in CATALOGUE_WINDOW_KEYS:
+        spec = _control_spec(key, "~")
+        assert spec.platform == "text"
+
+
+def test_the_static_windows_cover_every_window_key():
+    assert {window["setting_key"] for window in WINDOWS} == set(CATALOGUE_WINDOW_KEYS)
+
+
+def test_the_currents_have_a_validated_range():
+    for key in ("maximumChargingCurrentSetting", "maximumMainsChargingCurrentSetting"):
+        assert key in CATALOGUE_LIMITS
 
 
 def _window(window, settings=None):
@@ -118,21 +162,6 @@ def _window(window, settings=None):
         "Inverter",
         window,
     )
-
-
-def test_the_new_numbers_use_the_same_unique_id_shape():
-    assert _number(SolarOfThingsMaxChargingCurrentNumber).unique_id == (
-        f"{DOMAIN}_station_device_maximum_charging_current"
-    )
-    assert _number(SolarOfThingsMaxMainsChargingCurrentNumber).unique_id == (
-        f"{DOMAIN}_station_device_maximum_mains_charging_current"
-    )
-
-
-def test_the_new_numbers_report_unavailable_without_their_setting():
-    for cls in (SolarOfThingsMaxChargingCurrentNumber, SolarOfThingsMaxMainsChargingCurrentNumber):
-        entity = _number(cls, {"somethingElse": {"value": 1}})
-        assert entity.available is False
 
 
 def test_the_new_windows_are_unavailable_without_their_setting():

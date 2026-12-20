@@ -88,17 +88,17 @@ def test_70_pow_eco_kw_pv_power_is_converted_to_w(api_factory) -> None:
 
 
 def test_70_unit_lookup_adds_no_energy_flow_calls(api_factory) -> None:
-    """The PV unit lookup shares the poll's single energy-flow call.
+    """The PV unit lookup is one energy-flow call for the life of the API.
 
-    This device has a tagged extra (generationPower), so the extras fetch
-    costs one call per poll — the same as before #70.  The PV and AC unit
-    lookups must not add any.
+    On this branch there is no per-poll extras fetch any more — entities come
+    from the catalogue, so nothing else reads the energy flow between polls —
+    and the unit lookup is cached, so three polls cost one call in total.
     """
     api, calls = api_factory(_history(1.264, 0.81, 1.151), POW_ECO_FLOW)
     for poll in (1, 2, 3):
         result = api.fetch_latest_data("device-1")
         assert result["pvInputPower"] == pytest.approx(2074.0)
-        assert calls["energy_flow"] == poll
+        assert calls["energy_flow"] == 1
 
 
 def test_70_no_extras_device_pays_one_lookup_total(api_factory) -> None:

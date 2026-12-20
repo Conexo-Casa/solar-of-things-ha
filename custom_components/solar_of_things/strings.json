@@ -59,65 +59,7 @@
     }
   },
   "entity": {
-    "number": {
-      "battery_charge_limit": {
-        "name": "Battery Charge Limit"
-      },
-      "battery_discharge_limit": {
-        "name": "Battery Discharge Limit"
-      },
-      "grid_charge_limit": {
-        "name": "Grid Charge Limit"
-      }
-    },
-    "select": {
-      "operating_mode": {
-        "name": "Output Source Priority",
-        "state": {
-          "utility_first_uso": "Utility First (USO)",
-          "solar_first_sub": "Solar First (SUB)",
-          "solar_battery_first_sbu": "Solar+Battery First (SBU)"
-        }
-      },
-      "battery_priority": {
-        "name": "Charger Source Priority",
-        "state": {
-          "solar_utility_cso": "Solar + Utility (CSO)",
-          "solar_first_snu": "Solar First (SNU)",
-          "solar_only_oso": "Solar Only (OSO)"
-        }
-      }
-    },
-    "switch": {
-      "grid_charging": {
-        "name": "Grid Charging (AC Input Range)"
-      },
-      "grid_feed_in": {
-        "name": "Grid Feed-In"
-      },
-      "backup_mode": {
-        "name": "Backup Mode (SBU Priority)"
-      }
-    },
     "sensor": {
-      "pv_input_power": {
-        "name": "PV Input Power"
-      },
-      "ac_output_active_power": {
-        "name": "AC Output Power"
-      },
-      "battery_discharge_current": {
-        "name": "Battery Discharge Current"
-      },
-      "battery_charging_current": {
-        "name": "Battery Charging Current"
-      },
-      "battery_voltage": {
-        "name": "Battery Voltage"
-      },
-      "battery_power": {
-        "name": "Battery Power"
-      },
       "battery_soc": {
         "name": "Battery State of Charge"
       },
@@ -127,44 +69,8 @@
       "grid_power": {
         "name": "Grid Import Power"
       },
-      "load_power": {
-        "name": "Load Power"
-      },
-      "pv1_input_power": {
-        "name": "PV1 Input Power"
-      },
-      "pv2_input_power": {
-        "name": "PV2 Input Power"
-      },
-      "pv1_input_voltage": {
-        "name": "PV1 Input Voltage"
-      },
-      "pv2_input_voltage": {
-        "name": "PV2 Input Voltage"
-      },
-      "ac_input_voltage": {
-        "name": "Grid Voltage"
-      },
-      "monthly_pv_generated": {
-        "name": "Monthly PV Generated"
-      },
-      "monthly_grid_import": {
-        "name": "Monthly Grid Import"
-      },
-      "monthly_total_consumption": {
-        "name": "Monthly Total Consumption"
-      },
       "monthly_solar_percentage": {
         "name": "Monthly Solar Coverage"
-      },
-      "daily_pv_generated": {
-        "name": "Daily PV Generated"
-      },
-      "yearly_pv_generated": {
-        "name": "Yearly PV Generated"
-      },
-      "lifetime_pv_generated": {
-        "name": "Lifetime PV Generated"
       }
     }
   }
