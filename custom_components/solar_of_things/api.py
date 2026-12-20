@@ -619,6 +619,8 @@ class SolarOfThingsAPI:
         # Per-device W-per-unit factor for the time-series acOutputActivePower,
         # learned once from the energy-flow payload's own unit tag (#42).
         self._ac_output_scale: dict[str, float] = {}
+        # Per-device W factor for time-series pvInputPower / pv2InputPower (#70).
+        self._pv_power_scale: dict[str, float] = {}
         # Devices whose portal has no energy-flow rule (code 70132): skip the
         # per-poll extras fetch for them instead of failing every 5 minutes.
         self._no_energy_flow: set[str] = set()
@@ -1253,6 +1255,23 @@ class SolarOfThingsAPI:
         # string in pv2InputPower, same unit. PV Input Power is the total, so
         # add PV2 in; keep PV1 as its own sensor. Skipped when PV came from
         # the pvPower alias, which is already a device total (HPVINV02).
+        # Unit of the documented PV keys (#70): W on the Victor (#9) and the
+        # devices this integration was built on, but kW on PowMr ECO / MEGA-ECO
+        # (#24, #70).  The time-series values carry no unit, so the factor
+        # comes from the device's own energy-flow tag for the same key; W is
+        # kept when no tag is available (the historic behaviour).  Applied
+        # before the PV1 + PV2 sum so both strings use the same unit.
+        if "pvInputPower" not in aliased_keys and any(
+            _coerce_number(latest_values.get(k)) is not None
+            for k in ("pvInputPower", "pv2InputPower")
+        ):
+            pv_scale = self._pv_power_unit_scale(device_id)
+            if pv_scale != 1.0:
+                for k in ("pvInputPower", "pv2InputPower"):
+                    number = _coerce_number(latest_values.get(k))
+                    if number is not None:
+                        latest_values[k] = number * pv_scale
+
         if "pvInputPower" not in aliased_keys:
             pv1 = _coerce_number(latest_values.get("pvInputPower"))
             if pv1 is not None:
@@ -1266,11 +1285,9 @@ class SolarOfThingsAPI:
         # most firmware but already W on others (Datouboss JC-5052, #42), so
         # the factor comes from the device's tagged energy-flow payload; kW is
         # assumed only when that tag is unavailable (the historic behaviour).
-        # pvInputPower is W under the documented key on every device this
-        # integration already supports (pinned by
-        # test_working_device_is_unaffected) but kW when it arrived via the
-        # pvPower alias (confirmed on HPVINV02) — convert only in that case,
-        # so devices that were already working are unaffected.
+        # pvInputPower under the documented key was scaled above from its own
+        # energy-flow tag (#70); via the pvPower alias it is kW (confirmed on
+        # HPVINV02) and is converted here.
         if "acOutputActivePower" in latest_values:
             converted = _coerce_number(latest_values["acOutputActivePower"])
             if converted is not None:
@@ -1311,6 +1328,32 @@ class SolarOfThingsAPI:
             )
             return 1000.0
         return self._ac_output_scale.setdefault(device_id, 1000.0)
+
+    def _pv_power_unit_scale(self, device_id: str) -> float:
+        """Return the factor that turns time-series pvInputPower into W (#70).
+
+        Same lookup as :meth:`_ac_output_unit_scale`, from the energy-flow
+        ``unit`` tag of ``pvInputPower`` (or ``pv2InputPower``).  Defaults to
+        1.0 (already W) without a usable tag, so devices that were already
+        correct are unaffected.  A transport error is not cached.
+        """
+        cached = self._pv_power_scale.get(device_id)
+        if cached is not None:
+            return cached
+        try:
+            self.fetch_energy_flow(device_id)
+        except TokenExpiredError:
+            raise
+        except EnergyFlowRuleNotConfiguredError:
+            self._pv_power_scale[device_id] = 1.0
+        except Exception as err:  # noqa: BLE001 - diagnostic only
+            _LOGGER.debug(
+                "SolarOfThings device %s: PV power unit lookup failed: %s",
+                device_id,
+                err,
+            )
+            return 1.0
+        return self._pv_power_scale.setdefault(device_id, 1.0)
 
     def fetch_energy_flow(self, device_id: str) -> dict[str, Any]:
         """Return the live energy-flow ``fields`` mapping for a device.
@@ -1364,6 +1407,24 @@ class SolarOfThingsAPI:
             self._ac_output_scale[device_id] = scale
         else:
             self._ac_output_scale.setdefault(device_id, 1000.0)
+        # Same for the documented PV keys (#70): kW on PowMr ECO / MEGA-ECO.
+        pv_scale = None
+        for unit_key in ("pvInputPower", "pv2InputPower"):
+            raw = fields.get(unit_key)
+            tag = raw.get("unit") if isinstance(raw, dict) else None
+            if isinstance(tag, str) and tag.strip().lower() in _POWER_UNIT_SCALE:
+                pv_scale = _POWER_UNIT_SCALE[tag.strip().lower()]
+                break
+        if pv_scale is not None:
+            if self._pv_power_scale.get(device_id) != pv_scale:
+                _LOGGER.debug(
+                    "SolarOfThings device %s: pvInputPower scale is %s",
+                    device_id,
+                    pv_scale,
+                )
+            self._pv_power_scale[device_id] = pv_scale
+        else:
+            self._pv_power_scale.setdefault(device_id, 1.0)
         merged = _flatten_flow_cards(payload, fields)
         self._flow_cache[device_id] = merged
         return merged
