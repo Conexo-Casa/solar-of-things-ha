@@ -31,6 +31,7 @@ async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry, async_add_e
                 SolarOfThingsGridChargingSwitch(api, coordinator, station_id, device_id, device_name),
                 SolarOfThingsGridFeedInSwitch(api, coordinator, station_id, device_id, device_name),
                 SolarOfThingsBackupModeSwitch(api, coordinator, station_id, device_id, device_name),
+                SolarOfThingsLEDPatternSwitch(api, coordinator, station_id, device_id, device_name),
             ]
         )
 
@@ -194,3 +195,44 @@ class SolarOfThingsBackupModeSwitch(_BaseSwitch):
         settings = (self.coordinator.data or {}).get("settings")
         await self.hass.async_add_executor_job(self._api.set_backup_mode, self._device_id, False, settings)
         await self.coordinator.async_request_refresh()
+
+class SolarOfThingsLEDPatternSwitch(_BaseSwitch):
+    """Switch for LED pattern switch (rgbOnAndOffControlSetting).
+
+    0 = OFF (LED switch disabled / LED off).
+    1 = ON  (LED switch enabled / LED on).
+    """
+
+    _canonical_key = "rgbOnAndOffControlSetting"
+
+    def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
+        super().__init__(api, coordinator, station_id, device_id, device_name)
+        self._attr_name = f"{device_name} LED Logo"
+        self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_led_pattern"
+        self._attr_device_class = SwitchDeviceClass.SWITCH
+        #self._attr_icon = "mdi:transmission-tower-export"
+
+    @property
+    def is_on(self) -> bool | None:
+        val = _setting_value(self.coordinator.data, self._canonical_key)
+        if val is None:
+            return None
+        return val == 1  # 1=ON
+
+    @property
+    def icon(self) -> str:
+        """Dynamically return the MDI icon based on the switch state."""
+        if self.is_on:
+            return "mdi:led-on"
+        return "mdi:led-off"
+
+    async def async_turn_on(self, **kwargs):
+        settings = (self.coordinator.data or {}).get("settings")
+        await self.hass.async_add_executor_job(self._api.set_led_pattern, self._device_id, True, settings)
+        await self.coordinator.async_request_refresh()
+
+    async def async_turn_off(self, **kwargs):
+        settings = (self.coordinator.data or {}).get("settings")
+        await self.hass.async_add_executor_job(self._api.set_led_pattern, self._device_id, False, settings)
+        await self.coordinator.async_request_refresh()
+
