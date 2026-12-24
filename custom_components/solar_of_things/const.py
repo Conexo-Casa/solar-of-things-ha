@@ -484,4 +484,6 @@ SETTING_KEY_ALIASES: dict[str, tuple[str, ...]] = {
     "batteryChargeLimit": ("batteryChargeLimit",),
     "batteryDischargeLimit": ("batteryDischargeLimit",),
     "gridChargeLimit": ("gridChargeLimit",),
+    "maxTotalChargeCurrentSetting": ("maxTotalChargeCurrentSetting", "setMaxChargingCurrent"),
+    "maximumMainsChargingCurrentSetting": ("setUtilityMaxChargingCurrent",),
 }

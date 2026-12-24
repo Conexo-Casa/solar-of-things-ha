@@ -1448,7 +1448,7 @@ class SolarOfThingsAPI:
             discharge = _coerce_number(latest_values.get("batteryDischargeCurrent"))
             charge = _coerce_number(latest_values.get("batteryChargingCurrent"))
             if None not in (voltage, discharge, charge):
-                latest_values["batteryPower"] = (discharge - charge) * voltage
+                latest_values["batteryPower"] = (charge - discharge) * voltage
             else:
                 latest_values["batteryPower"] = None
 
@@ -1755,6 +1755,13 @@ class SolarOfThingsAPI:
         """Set maximum grid charge power (0–5000 W)."""
         key = self._resolve_write_key("gridChargeLimit", settings)
         self._write_setting(device_id, key, watts)
+
+    def set_led_pattern(
+        self, device_id: str, enabled: bool, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Enable or disable the LED pattern switch (rgbOnAndOffControlSetting)."""
+        key = self._resolve_write_key("rgbOnAndOffControlSetting", settings)
+        self._write_setting(device_id, key, 1 if enabled else 0)
 
     def set_max_total_charge_current(
         self, device_id: str, amps: int, settings: dict[str, Any] | None = None

@@ -95,6 +95,9 @@
       "grid_feed_in": {
         "name": "Grid Feed-In"
       },
+      "led_pattern": {
+        "name": "LED Logo"
+      },      
       "backup_mode": {
         "name": "Backup Mode (SBU Priority)"
       }

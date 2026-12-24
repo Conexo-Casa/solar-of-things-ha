@@ -97,6 +97,9 @@
       },
       "backup_mode": {
         "name": "Backup Mode (SBU Priority)"
+      },
+      "led_pattern": {
+         "name": "LED Logo"
       }
     },
     "sensor": {
