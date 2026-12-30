@@ -365,7 +365,7 @@ SENSOR_DEFINITIONS = {
         "icon": "mdi:battery",
     },
     "feedInPower": {
-        "name": "Grid Feed-in Power",
+        "name": "Grid Export Power",
         "unit": "W",
         "device_class": "power",
         "icon": "mdi:transmission-tower-export",

@@ -124,7 +124,7 @@ this project, not a fallback.
 | `{device} Battery Voltage` | V | `voltage` | Battery bank terminal voltage |
 | `{device} Battery Power` | W | `power` | Net battery power (discharge − charge × voltage) |
 | `{device} Battery State of Charge` | % | `battery` | Battery charge level |
-| `{device} Grid Feed-in Power` | W | `power` | Power exported to the utility grid |
+| `{device} Grid Export Power` | W | `power` | Power exported to the utility grid |
 | `{device} Grid Import Power` | W | `power` | Power imported from the utility grid |
 | `{device} Load Power` | W | `power` | Total household / load consumption |
 | `{device} PV1 Input Power` / `PV2 Input Power` | W | `power` | Per-string PV power (dual-MPPT inverters) |
@@ -191,8 +191,8 @@ Charge-current sliders appear only on inverters whose settings include that key.
 
 | Entity | Description |
 |---|---|
-| `{device} Grid Charging (AC Input Range)` | Allow/deny battery charging from the grid (Appliance vs UPS mode) |
-| `{device} Grid Feed-In` | Allow/deny exporting excess power to the grid |
+| `{device} Wide AC Input Range (Appliance Mode)` | On = Appliance (wider grid voltage range), off = UPS. Does not stop grid power or grid charging |
+| `{device} Grid Export Enable` | Allow/deny exporting excess power to the grid |
 | `{device} Backup Mode (SBU Priority)` | Reserve battery capacity for power outages (SBU vs SUB priority) |
 | `{device} LCD Backlight` | Inverter screen backlight; only on inverters that list the setting |
 
@@ -338,9 +338,11 @@ automation:
       - platform: time
         at: "22:00:00"
     action:
-      - service: switch.turn_on
+      - service: select.select_option
         target:
-          entity_id: switch.1_inverter_grid_charging_ac_input_range
+          entity_id: select.1_inverter_charger_source_priority
+        data:
+          option: "Solar + Utility (CSO)"
 ```
 
 ### Switch to backup mode before a storm
@@ -384,7 +386,7 @@ entities:
   - entity: sensor.1_inverter_grid_import_power
     name: Grid Import
   - entity: sensor.1_inverter_grid_feed_in_power
-    name: Grid Feed-In
+    name: Grid Export
 ```
 
 ### Control panel
@@ -453,6 +455,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** for full history.
 
 | Version | Highlights |
 |---|---|
+| **v2.11.2** | Clearer grid sensor and switch names |
 | **v2.11.1** | Stale grid feed-in value no longer shown or added to grid import when feed-in is off |
 | **v2.11.0** | HPVINV08 output modes corrected; controls for TTNergy and GRENADE-12KL1; LCD Backlight switch |
 | **v2.10.1** | PV power in kW on PowMr ECO / MEGA-ECO now converted to W |
