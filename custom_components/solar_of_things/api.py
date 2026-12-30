@@ -1719,7 +1719,7 @@ class SolarOfThingsAPI:
     def set_grid_charging(
         self, device_id: str, enabled: bool, settings: dict[str, Any] | None = None
     ) -> None:
-        """Set AC Input Range: Appliance (0, grid charging allowed) / UPS (1, bypass)."""
+        """Set AC Input Range: Appliance (0, wide voltage range) / UPS (1, narrow)."""
         key = self._resolve_write_key("acInputRangeSetting", settings)
         self._write_setting(device_id, key, 0 if enabled else 1)
 

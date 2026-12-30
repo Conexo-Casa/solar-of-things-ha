@@ -99,19 +99,20 @@ class _BaseSwitch(CoordinatorEntity, SwitchEntity):
 class SolarOfThingsGridChargingSwitch(_BaseSwitch):
     """Switch for AC Input Range setting (acInputRangeSetting).
 
-    0 = Appliance mode – wide input voltage range, grid charging allowed.
+    0 = Appliance mode – wide input voltage range.
     1 = UPS mode – narrow voltage range, stricter bypass behaviour.
-    The switch reports ON when the inverter is in Appliance (grid-charging) mode.
+    The switch reports ON in Appliance mode.  It does not disconnect the grid or
+    control grid charging; see Charger Source Priority for that.
     """
 
     _canonical_key = "acInputRangeSetting"
 
     def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
         super().__init__(api, coordinator, station_id, device_id, device_name)
-        self._attr_name = f"{device_name} Grid Charging (AC Input Range)"
+        self._attr_name = f"{device_name} Wide AC Input Range (Appliance Mode)"
         self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_grid_charging"
         self._attr_device_class = SwitchDeviceClass.SWITCH
-        self._attr_icon = "mdi:transmission-tower"
+        self._attr_icon = "mdi:sine-wave"
 
     @property
     def is_on(self) -> bool | None:
@@ -142,10 +143,9 @@ class SolarOfThingsGridFeedInSwitch(_BaseSwitch):
 
     def __init__(self, api, coordinator, station_id: str, device_id: str, device_name: str) -> None:
         super().__init__(api, coordinator, station_id, device_id, device_name)
-        self._attr_name = f"{device_name} Grid Feed-In"
+        self._attr_name = f"{device_name} Grid Export Enable"
         self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_grid_feed_in"
         self._attr_device_class = SwitchDeviceClass.SWITCH
-        self._attr_icon = "mdi:transmission-tower-export"
 
     @property
     def is_on(self) -> bool | None:
@@ -153,6 +153,10 @@ class SolarOfThingsGridFeedInSwitch(_BaseSwitch):
         if val is None:
             return None
         return val == 1  # 1=ON
+
+    @property
+    def icon(self) -> str:
+        return "mdi:transmission-tower-export" if self.is_on else "mdi:transmission-tower-off"
 
     async def async_turn_on(self, **kwargs):
         settings = (self.coordinator.data or {}).get("settings")

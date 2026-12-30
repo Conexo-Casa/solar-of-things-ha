@@ -90,10 +90,10 @@
     },
     "switch": {
       "grid_charging": {
-        "name": "Grid Charging (AC Input Range)"
+        "name": "Wide AC Input Range (Appliance Mode)"
       },
       "grid_feed_in": {
-        "name": "Grid Feed-In"
+        "name": "Grid Export Enable"
       },
       "backup_mode": {
         "name": "Backup Mode (SBU Priority)"
@@ -122,7 +122,7 @@
         "name": "Battery State of Charge"
       },
       "feed_in_power": {
-        "name": "Grid Feed-in Power"
+        "name": "Grid Export Power"
       },
       "grid_power": {
         "name": "Grid Import Power"

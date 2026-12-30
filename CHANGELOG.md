@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.11.2] - 2026-12-30
+
+### Changed
+- Clearer names. Entity IDs and unique IDs of existing installs are unchanged, so automations and history keep working.
+  - **Grid Feed-in Power** → **Grid Export Power**
+  - **Grid Feed-In** switch → **Grid Export Enable**, with an icon that shows on/off
+  - **Grid Charging (AC Input Range)** → **Wide AC Input Range (Appliance Mode)**. The old name was wrong: this switch selects the accepted grid voltage range and does not enable or disable grid power or grid charging.
+
 ## [2.11.1] - 2026-12-29
 
 ### Fixed
