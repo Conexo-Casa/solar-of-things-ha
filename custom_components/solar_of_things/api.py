@@ -1063,7 +1063,9 @@ class SolarOfThingsAPI:
 
     # ─── Time-series (per device) ──────────────────────────────────────────────
 
-    def fetch_latest_data(self, device_id: str) -> dict[str, Any]:
+    def fetch_latest_data(
+        self, device_id: str, settings: dict[str, Any] | None = None
+    ) -> dict[str, Any]:
         """Fetch the latest readings for a device (last 1 hour).
 
         The historical time-series endpoint is the primary source.  Several
@@ -1074,6 +1076,17 @@ class SolarOfThingsAPI:
         """
         self._flow_cache.pop(device_id, None)
         latest_values = self._fetch_time_series_values(device_id)
+
+        # With Grid Feed-In switched off, the cloud can keep repeating the last
+        # feed-in value from when it was on (1015 W for months on the owner's
+        # Sumry).  Zero it before the grid-import estimate adds it in.  Only
+        # the reported time-series value: a measured mains clamp is untouched.
+        key = resolve_setting_key(settings, "batteryPowerLimitingSetting")
+        if key and _coerce_number(latest_values.get("feedInPower")) is not None:
+            entry = settings[key]
+            raw = entry.get("value") if isinstance(entry, dict) else entry
+            if _coerce_number(raw) == 0:
+                latest_values["feedInPower"] = 0.0
 
         flow_fields: dict[str, Any] | None = None
         missing = missing_realtime_keys(latest_values)

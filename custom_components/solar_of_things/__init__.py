@@ -292,11 +292,12 @@ class SolarOfThingsDeviceCoordinator(DataUpdateCoordinator):
 
     async def _async_update_data(self) -> dict[str, Any]:
         try:
-            time_series = await self.hass.async_add_executor_job(
-                self.api.fetch_latest_data, self.device_id
-            )
+            # Settings first: the readings depend on whether feed-in is on.
             settings = await self.hass.async_add_executor_job(
                 self.api.fetch_settings, self.device_id
+            )
+            time_series = await self.hass.async_add_executor_job(
+                self.api.fetch_latest_data, self.device_id, settings
             )
             _async_dismiss_reauth_flows(self.hass, self._entry)
             return {
