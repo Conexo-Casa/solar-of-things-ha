@@ -483,11 +483,24 @@ SETTING_KEY_ALIASES: dict[str, tuple[str, ...]] = {
     "outputSourcePrioritySetting": (
         "outputSourcePrioritySetting", "setOutputSourcePriority", "outputSourcePrioirty",
     ),
-    "chargerSourcePrioritySetting": ("chargerSourcePrioritySetting", "chargeSourcePrioirty"),
+    "chargerSourcePrioritySetting": (
+        "chargerSourcePrioritySetting",
+        "chargeSourcePrioirty",
+        "chargerPrioritySetting",  # HPVINV08 / MH2081759 (#60)
+    ),
     "acInputRangeSetting": ("acInputRangeSetting", "acInputRange"),
     "batteryPowerLimitingSetting": ("batteryPowerLimitingSetting", "feedPowerToGrid"),
     "batteryChargeLimit": ("batteryChargeLimit",),
     # batteryCutOffSOC (#69): the SoC at which discharge stops, 0-90 %.
     "batteryDischargeLimit": ("batteryDischargeLimit", "batteryCutOffSOC"),
     "gridChargeLimit": ("gridChargeLimit",),
+    # Amp limits.  setMax*/setUtility*: TTNergy (#64, PR #76 by @stitchsec).
+    # batteryMax*: GRENADE-12KL1 (#69).  All are in amps, like the canonical key.
+    "maxTotalChargeCurrentSetting": ("maxTotalChargeCurrentSetting", "setMaxChargingCurrent"),
+    "maximumChargingCurrentSetting": ("maximumChargingCurrentSetting", "batteryMaxChargeCurrent"),
+    "maximumMainsChargingCurrentSetting": (
+        "maximumMainsChargingCurrentSetting",
+        "setUtilityMaxChargingCurrent",
+        "batteryMaxACChargeCurrent",
+    ),
 }

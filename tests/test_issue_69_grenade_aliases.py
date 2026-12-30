@@ -37,6 +37,11 @@ def test_69_grenade_keys_resolve() -> None:
     assert resolve_setting_key(GRENADE, "batteryDischargeLimit") == "batteryCutOffSOC"
 
 
+def test_69_amp_keys_drive_the_amp_sliders() -> None:
+    assert resolve_setting_key(GRENADE, "maximumChargingCurrentSetting") == "batteryMaxChargeCurrent"
+    assert resolve_setting_key(GRENADE, "maximumMainsChargingCurrentSetting") == "batteryMaxACChargeCurrent"
+
+
 def test_69_amp_keys_are_not_mapped_to_percent_or_watt_sliders() -> None:
     # batteryMaxChargeCurrent / batteryMaxACChargeCurrent are amps: sending a
     # % or W slider value to them would be wrong.
