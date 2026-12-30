@@ -9,22 +9,11 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
-from .api import resolve_setting_key
+from .api import output_modes, resolve_setting_key
 from .device import inverter_device_info
 from .const import DOMAIN
 
 _LOGGER = logging.getLogger(__name__)
-
-# Real API key: outputSourcePrioritySetting  (integer value)
-# 0 = USO  Utility first
-# 1 = SUB  Solar first (grid supplement)
-# 2 = SBU  Solar + Battery first (grid only last resort)
-OUTPUT_MODE_BY_VALUE: dict[int, str] = {
-    0: "Utility First (USO)",
-    1: "Solar First (SUB)",
-    2: "Solar+Battery First (SBU)",
-}
-OUTPUT_MODES = list(OUTPUT_MODE_BY_VALUE.values())
 
 # Real API key: chargerSourcePrioritySetting  (integer value)
 # 0 = CSO  Solar + Utility charging (utility has priority)
@@ -95,7 +84,7 @@ class _BaseSelect(CoordinatorEntity, SelectEntity):
 class SolarOfThingsOperatingModeSelect(_BaseSelect):
     """Select entity for Output Source Priority (outputSourcePrioritySetting).
 
-    Reflects the real device API key.  Values 0/1/2 map to USO/SUB/SBU.
+    Reflects the real device API key.  Values 0/1/2 map to USO/SUB/SBU, or SUB/SBU/SUF on HPVINV08 (#60).
     """
 
     _canonical_key = "outputSourcePrioritySetting"
@@ -104,8 +93,11 @@ class SolarOfThingsOperatingModeSelect(_BaseSelect):
         super().__init__(api, coordinator, station_id, device_id, device_name)
         self._attr_name = f"{device_name} Output Source Priority"
         self._attr_unique_id = f"{DOMAIN}_{station_id}_{device_id}_operating_mode"
-        self._attr_options = OUTPUT_MODES
         self._attr_icon = "mdi:cog"
+
+    @property
+    def options(self) -> list[str]:
+        return list(output_modes((self.coordinator.data or {}).get("settings")).values())
 
     @property
     def current_option(self) -> str | None:
@@ -116,7 +108,7 @@ class SolarOfThingsOperatingModeSelect(_BaseSelect):
             return None
         raw = entry.get("value") if isinstance(entry, dict) else entry
         try:
-            return OUTPUT_MODE_BY_VALUE.get(int(raw))
+            return output_modes(settings).get(int(raw))
         except (TypeError, ValueError):
             return None
 

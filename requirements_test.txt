@@ -2,3 +2,5 @@
 # homeassistant release; bump it together with hacs.json's minimum HA version.
 pytest-homeassistant-custom-component==0.13.375
 pycryptodome>=3.9.0
+# habluetooth 10 removed a helper the pinned test plugin patches.
+habluetooth<10

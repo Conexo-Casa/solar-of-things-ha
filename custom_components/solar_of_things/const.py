@@ -477,11 +477,30 @@ STATION_SENSOR_PREFIXES: tuple[str, ...] = ("monthly_", "daily_", "yearly_", "li
 # the entity unavailable rather than let the user trigger a write that is
 # guaranteed to fail with the same portal error.
 SETTING_KEY_ALIASES: dict[str, tuple[str, ...]] = {
-    "outputSourcePrioritySetting": ("outputSourcePrioritySetting", "setOutputSourcePriority"),
-    "chargerSourcePrioritySetting": ("chargerSourcePrioritySetting",),
-    "acInputRangeSetting": ("acInputRangeSetting",),
-    "batteryPowerLimitingSetting": ("batteryPowerLimitingSetting",),
+    # GRENADE-12KL1 / Gospower HM6494918 (#69) spells two keys "Prioirty" and
+    # uses shorter names; its values match ours (2 = SBU, 2 = Solar Only,
+    # 0 = APL/Appliance, 0 = feed-in disabled).
+    "outputSourcePrioritySetting": (
+        "outputSourcePrioritySetting", "setOutputSourcePriority", "outputSourcePrioirty",
+    ),
+    "chargerSourcePrioritySetting": (
+        "chargerSourcePrioritySetting",
+        "chargeSourcePrioirty",
+        "chargerPrioritySetting",  # HPVINV08 / MH2081759 (#60)
+    ),
+    "acInputRangeSetting": ("acInputRangeSetting", "acInputRange"),
+    "batteryPowerLimitingSetting": ("batteryPowerLimitingSetting", "feedPowerToGrid"),
     "batteryChargeLimit": ("batteryChargeLimit",),
-    "batteryDischargeLimit": ("batteryDischargeLimit",),
+    # batteryCutOffSOC (#69): the SoC at which discharge stops, 0-90 %.
+    "batteryDischargeLimit": ("batteryDischargeLimit", "batteryCutOffSOC"),
     "gridChargeLimit": ("gridChargeLimit",),
+    # Amp limits.  setMax*/setUtility*: TTNergy (#64, PR #76 by @stitchsec).
+    # batteryMax*: GRENADE-12KL1 (#69).  All are in amps, like the canonical key.
+    "maxTotalChargeCurrentSetting": ("maxTotalChargeCurrentSetting", "setMaxChargingCurrent"),
+    "maximumChargingCurrentSetting": ("maximumChargingCurrentSetting", "batteryMaxChargeCurrent"),
+    "maximumMainsChargingCurrentSetting": (
+        "maximumMainsChargingCurrentSetting",
+        "setUtilityMaxChargingCurrent",
+        "batteryMaxACChargeCurrent",
+    ),
 }

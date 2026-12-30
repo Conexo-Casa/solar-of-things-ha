@@ -136,6 +136,15 @@ class SolarOfThingsBatteryDischargeLimitNumber(_BaseNumber):
         self._attr_mode = NumberMode.SLIDER
         self._attr_icon = "mdi:battery-arrow-down"
 
+    @property
+    def native_max_value(self) -> float:
+        """90 % on firmware that exposes this as batteryCutOffSOC (#69)."""
+        settings = (self.coordinator.data or {}).get("settings")
+        if resolve_setting_key(settings, self._setting_key) == "batteryCutOffSOC":
+            return 90
+        return self._attr_native_max_value
+
+
     async def async_set_native_value(self, value: float) -> None:
         settings = (self.coordinator.data or {}).get("settings")
         await self.hass.async_add_executor_job(

@@ -550,6 +550,32 @@ def resolve_setting_key(settings: Any, canonical: str) -> str | None:
     return None
 
 
+# Output Source Priority numbering.  Most firmware: USO=0, SUB=1, SBU=2.
+_OUTPUT_MODES_DEFAULT: dict[int, str] = {
+    0: "Utility First (USO)",
+    1: "Solar First (SUB)",
+    2: "Solar+Battery First (SBU)",
+}
+# HPVINV08 / MH2081759 (#60): no USO, and everything is numbered one lower.
+# Measured on the inverter by the reporter.
+_OUTPUT_MODES_HPVINV08: dict[int, str] = {
+    0: "Solar First (SUB)",
+    1: "Solar+Battery First (SBU)",
+    2: "Solar+Utility+Feed-in (SUF)",
+}
+
+
+def output_modes(settings: Any) -> dict[int, str]:
+    """Return {value: label} for this device's Output Source Priority.
+
+    The HPVINV08 family is recognised by its own charger-priority key name,
+    `chargerPrioritySetting`, which no other captured firmware uses.
+    """
+    if isinstance(settings, dict) and "chargerPrioritySetting" in settings:
+        return _OUTPUT_MODES_HPVINV08
+    return _OUTPUT_MODES_DEFAULT
+
+
 def has_realtime_values(values: Any) -> bool:
     """Return True if any canonical realtime key carries a usable number."""
     if not isinstance(values, dict):
@@ -1629,14 +1655,6 @@ class SolarOfThingsAPI:
     # batteryPowerLimitingSetting: 0=OFF, 1=ON  (GRID switch)
     # acInputRangeSetting:         0=Appliance, 1=UPS
 
-    # Operating-mode select maps HA option strings to integer values
-    _OUTPUT_MODE_MAP: dict[str, int] = {
-        "Utility First (USO)": 0,
-        "Solar First (SUB)": 1,
-        "Solar+Battery First (SBU)": 2,
-    }
-    _OUTPUT_MODE_REVERSE: dict[int, str] = {v: k for k, v in _OUTPUT_MODE_MAP.items()}
-
     # Charger-priority select
     _CHARGER_PRIORITY_MAP: dict[str, int] = {
         "Solar + Utility (CSO)": 0,
@@ -1666,10 +1684,11 @@ class SolarOfThingsAPI:
         different key name (e.g. FCHAO's `setOutputSourcePriority`, #18) gets
         the working key instead of the documented one.
         """
-        value = self._OUTPUT_MODE_MAP.get(mode)
+        modes = {label: number for number, label in output_modes(settings).items()}
+        value = modes.get(mode)
         if value is None:
             raise ValueError(f"Unknown operating mode: {mode!r}. "
-                             f"Valid options: {list(self._OUTPUT_MODE_MAP)!r}")
+                             f"Valid options: {list(modes)!r}")
         key = self._resolve_write_key("outputSourcePrioritySetting", settings)
         self._write_setting(device_id, key, value)
 
@@ -1703,7 +1722,8 @@ class SolarOfThingsAPI:
     ) -> None:
         """Set Output Source Priority to SBU (backup/off-grid priority) when True,
         or SUB (solar-first, grid-supplemented) when False."""
-        value = 2 if enabled else 1   # SBU=2 (battery before grid), SUB=1
+        modes = {label: number for number, label in output_modes(settings).items()}
+        value = modes["Solar+Battery First (SBU)" if enabled else "Solar First (SUB)"]
         key = self._resolve_write_key("outputSourcePrioritySetting", settings)
         self._write_setting(device_id, key, value)
 
@@ -1748,6 +1768,13 @@ class SolarOfThingsAPI:
         """Set battery discharge limit / minimum SOC (0–100 %)."""
         key = self._resolve_write_key("batteryDischargeLimit", settings)
         self._write_setting(device_id, key, percent)
+
+    def set_lcd_backlight(
+        self, device_id: str, enabled: bool, settings: dict[str, Any] | None = None
+    ) -> None:
+        """Turn the inverter's LCD backlight on or off (lcdBacklightSetting)."""
+        key = self._resolve_write_key("lcdBacklightSetting", settings)
+        self._write_setting(device_id, key, 1 if enabled else 0)
 
     def set_grid_charge_limit(
         self, device_id: str, watts: int, settings: dict[str, Any] | None = None

@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.11.0] - 2026-12-29
+
+### Fixed
+- **Output Source Priority selected the wrong mode on HPVINV08 (protocol MH2081759)** (#60). This inverter numbers its modes SUB=0, SBU=1, SUF=2, so every choice landed one mode off, and turning **Backup Mode** on selected SUF (feed-in to grid). The dropdown now lists SUB, SBU and SUF with the right values, and Backup Mode switches between SBU and SUB. **If you have automations that use this dropdown or switch on this model, check them and your inverter's current mode.** Other models are unchanged. Thanks to @vladifua for testing each option.
+- **Charger Source Priority was unavailable on HPVINV08** (`chargerPrioritySetting`) (#60). SNU is confirmed; CSO and OSO follow the app's order and are not yet verified on the inverter.
+- **Charge-current sliders unavailable on TTNergy** (#64): Max Total Charge Current and Maximum Mains Charging Current now use `setMaxChargingCurrent` / `setUtilityMaxChargingCurrent`. Thanks to @matvey1227 for the capture and @stitchsec for the total-current mapping (#76).
+- **Controls unavailable on GRENADE-12KL1 (Gospower HM6494918)** (#69): Output Source Priority, Charger Source Priority, AC Input Range, Grid Feed-In, Battery Discharge Limit (capped at 90 %), Maximum Charging Current and Maximum Mains Charging Current. Thanks to @StorMaster4.
+
+### Added
+- **LCD Backlight** switch, created only on inverters that list `lcdBacklightSetting` (#64).
+
 ## [2.10.1] - 2026-12-20
 
 ### Fixed

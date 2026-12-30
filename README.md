@@ -184,7 +184,7 @@ Charge-current sliders appear only on inverters whose settings include that key.
 
 | Entity | Options | Description |
 |---|---|---|
-| `{device} Output Source Priority` | Utility First (USO) · Solar First (SUB) · Solar+Battery First (SBU) | System power source priority |
+| `{device} Output Source Priority` | Utility First (USO) · Solar First (SUB) · Solar+Battery First (SBU). HPVINV08: SUB · SBU · SUF | System power source priority |
 | `{device} Charger Source Priority` | Solar + Utility (CSO) · Solar First (SNU) · Solar Only (OSO) | Battery charging source priority |
 
 ### Switch Entities
@@ -194,6 +194,7 @@ Charge-current sliders appear only on inverters whose settings include that key.
 | `{device} Grid Charging (AC Input Range)` | Allow/deny battery charging from the grid (Appliance vs UPS mode) |
 | `{device} Grid Feed-In` | Allow/deny exporting excess power to the grid |
 | `{device} Backup Mode (SBU Priority)` | Reserve battery capacity for power outages (SBU vs SUB priority) |
+| `{device} LCD Backlight` | Inverter screen backlight; only on inverters that list the setting |
 
 ### Text Entities
 
@@ -452,6 +453,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** for full history.
 
 | Version | Highlights |
 |---|---|
+| **v2.11.0** | HPVINV08 output modes corrected; controls for TTNergy and GRENADE-12KL1; LCD Backlight switch |
 | **v2.10.1** | PV power in kW on PowMr ECO / MEGA-ECO now converted to W |
 | **v2.10.0** | Charge-current sliders, AC charging / grid feed-in windows, signed token refresh (no false re-auth) |
 | **v2.9.3** | Dual-MPPT HPVINV04: PV1/PV2 Input Voltage and per-string power, PV Input = PV1 + PV2 |
