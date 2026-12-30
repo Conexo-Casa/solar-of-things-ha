@@ -453,6 +453,7 @@ See **[CHANGELOG.md](CHANGELOG.md)** for full history.
 
 | Version | Highlights |
 |---|---|
+| **v2.11.1** | Stale grid feed-in value no longer shown or added to grid import when feed-in is off |
 | **v2.11.0** | HPVINV08 output modes corrected; controls for TTNergy and GRENADE-12KL1; LCD Backlight switch |
 | **v2.10.1** | PV power in kW on PowMr ECO / MEGA-ECO now converted to W |
 | **v2.10.0** | Charge-current sliders, AC charging / grid feed-in windows, signed token refresh (no false re-auth) |

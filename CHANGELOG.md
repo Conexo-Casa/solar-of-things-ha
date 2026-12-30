@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ---
 
+## [2.11.1] - 2026-12-29
+
+### Fixed
+- **Grid Feed-In Power stuck at an old value after feed-in was switched off**, which also inflated Grid Import Power by the same amount (seen as a constant 1015 W on a Sumry inverter). When the inverter's Grid Feed-In setting is off, the reported feed-in now reads 0. When it is on or unknown, nothing changes. Values already in long-term statistics are not rewritten.
+
 ## [2.11.0] - 2026-12-29
 
 ### Fixed
